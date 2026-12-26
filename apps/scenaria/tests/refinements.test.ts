@@ -1,3 +1,4 @@
+import { bodyOf, CandidateCheckpoint, CandidateBody, CandidateJob, ConfirmationBody, RefinementBody, SceneBody, SessionToken } from './response.ts';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,7 +15,8 @@ import type { Edit } from '../../../libs/scenaria/scene/index.ts';
 import { seedArtwork } from './revision-fixture.ts';
 import { redesignProvider } from './redesign-provider.ts';
 import sharp from 'sharp';
-import { BuiltScene, JobSnapshot, RetryElement, type ImageOperations, type OperationResult } from '../../../libs/scenaria/contracts/index.ts';
+import { z } from 'zod';
+import { BuiltScene, ChatPage, ComparisonReadiness, ComparisonReceipt, JobView, JobSnapshot, RetryElement, type ImageOperations, type OperationResult } from '../../../libs/scenaria/contracts/index.ts';
 import { drawScene, transformPoint } from '../../../libs/scenaria/scene/index.ts';
 import { endpoint } from '../../../libs/scenaria/provider/tests/endpoint.ts';
 import { creativeWorker } from '../worker/creative.ts';
@@ -24,7 +26,7 @@ import { appendChat, chatHistory, publishResult, reportIssue, submitJob } from '
 import { groupComparisonPrompts } from '../../../libs/scenaria/job-client/index.ts';
 import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { claimNext, controlJob, getJob, settle } from '../../../libs/scenaria/queue/index.ts';
-import { selectLayerWorkflow } from '../../../libs/scenaria/provider/index.ts';
+import { ProviderError, selectLayerWorkflow } from '../../../libs/scenaria/provider/index.ts';
 import { refinementHandler, refinementResolver } from '../worker/refinements.ts';
 import { designPrompt } from '../../../libs/scenaria/provider/design.ts';
 import { lighting } from '../../../libs/scenaria/provider/masks.ts';
@@ -34,6 +36,7 @@ import { applyCandidate, bindDesign, candidate, frozen, requestRefinement, upgra
 import { artworkStore, getArtwork, type Artwork } from '../../../libs/scenaria/artwork/index.ts';
 import { steppedBasePixels, steppedBasePrompt } from './live-provider.ts';
 import 'tsx/esm';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 const { createApi } = await import('../api/http.ts');
 
@@ -74,7 +77,7 @@ async function fixture(t: TestContext, { nested = false, legacy = false, gray = 
     const guest = await appInstance.inject('/session');
     function headers(response: typeof guest) {
       return { origin: apiOrigin, cookie: String(response.headers['set-cookie']).split(';')[0]!,
-        'x-csrf-token': String(response.json().csrfToken) };
+        'x-csrf-token': String(bodyOf(response, SessionToken).csrfToken) };
     }
     const response = await appInstance.inject({ method: 'POST', url: '/session', headers: headers(guest),
       payload: { username, password } });
@@ -172,11 +175,11 @@ async function fixture(t: TestContext, { nested = false, legacy = false, gray = 
   return { dir, db, artworkRoot, scope, first, mask, target, post, get, stranger, turn, flag, hosted };
 }
 
-test('only the owner can submit marks against the matching full source and mask', async t => {
+void test('only the owner can submit marks against the matching full source and mask', async t => {
   const { post, mask, stranger, get } = await fixture(t);
   const send = (input: object) => post('/refinements', input);
   const excess = structuredClone(mask);
-  excess.payload.change.marks[0]!.points = Array(16385).fill({ x: 12, y: 100 });
+  excess.payload.change.marks[0]!.points = Array.from({ length: 16385 }, () => ({ x: 12, y: 100 }));
   assert.equal((await send(excess)).statusCode, 400);
   assert.equal((await post('/refinements', mask, stranger)).statusCode, 404);
   for (const changes of [{ sourceId: 'foreign' }, { maskId: 'right-cutout' },
@@ -190,19 +193,19 @@ test('only the owner can submit marks against the matching full source and mask'
   }
   const sent = await send(mask);
   assert.equal(sent.statusCode, 201, sent.body);
-  assert.equal((await get('/refinements/' + sent.json().id)).json().retry, null);
+  assert.equal(bodyOf(await get('/refinements/' + bodyOf(sent, JobView).id), RefinementBody).retry, null);
   assert.deepEqual((await send(mask)).json(), sent.json());
   assert.equal((await send({ ...mask, workflow: 'latest' })).statusCode, 409);
-  assert.equal((await get('/jobs')).json().jobs.length, 1);
+  assert.equal(bodyOf(await get('/jobs'), JobSnapshot).jobs.length, 1);
 });
 
-test('submission budgets brush coverage inside the expanded crop before queueing', async t => {
+void test('submission budgets brush coverage inside the expanded crop before queueing', async t => {
   const { mask, post, get } = await fixture(t);
   const points = Array.from({ length: 16384 }, () => ({ x: 23, y: 121 }));
   const stroke = { mode: 'remove', radius: 36, points };
   mask.payload.change.marks = [stroke];
   assert.equal((await post('/refinements', mask)).statusCode, 400);
-  assert.deepEqual((await get('/jobs')).json().jobs, []);
+  assert.deepEqual(bodyOf(await get('/jobs'), JobSnapshot).jobs, []);
   // The same long stroke barely touches this crop.
   for (const point of points) point.x = 80;
   assert.equal((await post('/refinements', mask)).statusCode, 201);
@@ -222,18 +225,21 @@ async function colorSession(t: TestContext, gray = false) {
   let scene = first;
   let current = first.variants.find(v => v.id === target.variantId)!;
   const selection = () => ({ ...target, revisionId: scene.revisionId, variantId: current.id });
-  const send = async (path: string, data: object) => {
+  function send(path: '/refinements' | `/jobs/${string}/control`, data: object): Promise<JobView>;
+  function send(path: '/scene/commands' | '/candidates/apply' | '/scene/restore', data: object): Promise<z.infer<typeof SceneBody>>;
+  async function send(path: string, data: object) {
     const response = await post(path, data);
     assert.ok(response.statusCode < 300, response.body);
-    return response.json();
-  };
+    return path === '/refinements' || path.startsWith('/jobs/')
+      ? bodyOf(response, JobView) : bodyOf(response, SceneBody);
+  }
   const edit = async (edit: Edit) => {
     scene = BuiltScene.parse((await send('/scene/commands', { command: { target: 'left', commandId: randomUUID(),
       expectedRevision: scene.revisionId, edit } })).scene);
     if (edit.type === 'SelectVariant') current = scene.variants.find(v => v.id === edit.variantId)!;
   };
   const result = async (job: string) => {
-    const item = (await get('/jobs/' + job)).json();
+    const item = bodyOf(await get('/jobs/' + job), CandidateJob);
     assert.equal(item.state, 'completed', JSON.stringify(item));
     return db.read(tx => candidate(tx, scope, item.result.variantId));
   };
@@ -263,14 +269,14 @@ async function colorSession(t: TestContext, gray = false) {
     const issue = db.read(tx => chatHistory(tx, scope.projectId).entries.find(e =>
       e.jobId === jobId && e.message.kind === 'issue'))?.message;
     assert.ok(issue?.kind === 'issue');
-    return send('/jobs/' + jobId + '/control', { kind: 'retryElement', elementId: 'left',
+    return send(`/jobs/${jobId}/control`, { kind: 'retryElement', elementId: 'left',
       issueId: issue.issueId, requestId: randomUUID(), ...options });
   };
   const pixels = async (id: string) => sharp((await get('/files/' + id)).rawPayload).ensureAlpha().raw().toBuffer();
   return { ...f, edit, submit, color, apply, expand, pixels, result, local, selection, send, retry };
 }
 
-test('Remove then recolor then Keep restores the pre-color pixels in the full source and cutout', async t => {
+void test('Remove then recolor then Keep restores the pre-color pixels in the full source and cutout', async t => {
   const { apply, color, turn, result, pixels, selection, send, dir } = await colorSession(t, true);
   const i = 30 * 40 + 20;
   const sample = (bytes: Buffer, index: number) => [...bytes.subarray(index * 4, index * 4 + 4)];
@@ -303,7 +309,7 @@ test('Remove then recolor then Keep restores the pre-color pixels in the full so
 });
 
 for (const path of ['original extraction', 'original mask', 'extract flagged red']) {
-  test('a retry keeps the manual pivot of a related green prop for ' + path, async t => {
+  void test('a retry keeps the manual pivot of a related green prop for ' + path, async t => {
     const { edit, apply, color, expand, flag, retry, result, turn, db, scope, dir } = await colorSession(t);
     const build = flag('left');
     const old = path === 'original mask' ? await expand() : await color('red');
@@ -312,7 +318,7 @@ for (const path of ['original extraction', 'original mask', 'extract flagged red
     await apply(green);
     const pivot = { x: 13, y: 61 };
     await edit({ type: 'SetPivot', variantId: green.artwork.variant.id, pivot });
-    const job = path === 'original extraction' ? (await build()).json()
+    const job = path === 'original extraction' ? bodyOf(await build(), JobView)
       : await retry(old.jobId, path === 'original mask' ? {} : { strategy: 'extract' });
     await turn(await white(path === 'original mask' ? 44 : 40, 80));
     const item = await result(job.id);
@@ -326,16 +332,16 @@ for (const path of ['original extraction', 'original mask', 'extract flagged red
   });
 }
 
-test('a 1900 extraction retry follows its saved report across an unrelated live design', async t => {
+void test('a 1900 extraction retry follows its saved report across an unrelated live design', async t => {
   const { apply, color, submit, flag, db, scope, turn, result, dir, get } = await colorSession(t);
   const build = flag('left');
   const design = await submit('Add a wide pedestal');
   await turn(await designPng());
   const generated = await result(design.id);
   await apply(generated);
-  const job = (await build()).json();
+  const job = bodyOf(await build(), JobView);
   await turn(await white(40, 80));
-  const id = (await get('/jobs/' + job.id)).json().result.variantId;
+  const id = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
   // The 1900 writer recorded the live variant as input, despite extracting
   // from the original report's source. Simulate both its spec and output.
   db.write(tx => {
@@ -372,7 +378,7 @@ test('a 1900 extraction retry follows its saved report across an unrelated live 
 });
 
 for (const gray of [true, false]) {
-  test('blue then red matches direct red on ' + (gray ? 'gray 128' : 'shaded artwork'), async t => {
+  void test('blue then red matches direct red on ' + (gray ? 'gray 128' : 'shaded artwork'), async t => {
     const { apply, color, pixels } = await colorSession(t, gray);
     const direct = await pixels((await color('red')).artwork.variant.id);
     await apply(await color('blue'));
@@ -383,7 +389,7 @@ for (const gray of [true, false]) {
   });
 }
 
-test('a Keep expansion and another color use pre-color tones with current coverage through recovery', async t => {
+void test('a Keep expansion and another color use pre-color tones with current coverage through recovery', async t => {
   const { apply, color, expand, submit, db, scope, dir, local, pixels } = await colorSession(t, true);
   await apply(await color('cobalt blue'));
   await expand();
@@ -420,7 +426,7 @@ test('a Keep expansion and another color use pre-color tones with current covera
 });
 
 for (const related of [true, false]) {
-  test('saved color retry ' + (related ? 'maps a pivot across crops' : 'ignores a generated pivot'), async t => {
+  void test('saved color retry ' + (related ? 'maps a pivot across crops' : 'ignores a generated pivot'), async t => {
     const { edit, color, apply, expand, submit, result, turn, scope, db, retry, local, dir } = await colorSession(t);
     const pivot = { x: 13, y: 61 };
     await edit({ type: 'SetPivot', variantId: 'left-1', pivot });
@@ -446,30 +452,30 @@ for (const related of [true, false]) {
   });
 }
 
-test('whole-prop color runs offline, preserves registration and lighting, and survives locked Apply and restore', async t => {
+void test('whole-prop color runs offline, preserves registration and lighting, and survives locked Apply and restore', async t => {
   const { post, get, db, artworkRoot, scope, first, target, dir } = await fixture(t);
   const prompt = '  Recolor the entire left lantern cobalt blue.  ';
   const request = { requestId: 'color', payload: { kind: 'refine', ...target, change: { kind: 'prompt', prompt } } };
-  const job = (await post('/refinements', request)).json();
+  const job = bodyOf(await post('/refinements', request), JobView);
   const workflow = { id: 'guided-color', version: 'v1' };
-  const details = (await get('/refinements/' + job.id)).json();
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   assert.deepEqual(details.workflow, workflow);
   assert.equal(details.canUpgrade, false);
-  assert.equal((await post('/refinements', request)).json().id, job.id);
+  assert.equal(bodyOf(await post('/refinements', request), JobView).id, job.id);
   await backupPoint(dir, memoryStore());
   await runTurn(db, undefined, refinementHandler(db, artworkRoot));
-  const result = (await get('/jobs/' + job.id)).json();
+  const result = bodyOf(await get('/jobs/' + job.id), CandidateJob);
   assert.equal(result.state, 'completed');
   const candidateId = result.result.variantId;
   const original = first.variants.find(v => v.id === target.variantId)!;
   const pixels = async (id: string) => sharp((await get('/files/' + id)).rawPayload).ensureAlpha().raw().toBuffer();
-  const { artwork } = (await get('/candidates/' + candidateId)).json();
+  const { artwork } = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
   assert.deepEqual(artwork.workflow, workflow);
   assert.equal(artwork.provider, 'local');
   assert.equal(artwork.model, 'none');
   assert.equal(artwork.prompt, prompt);
   assert.equal(artwork.settings.seed, undefined);
-  assert.equal(artwork.settings.color.hex, '#0047ab');
+  assert.equal(z.object({ hex: z.string() }).parse(artwork.settings.color).hex, '#0047ab');
   assert.notEqual(artwork.variant.sourceId, original.sourceId);
   assert.deepEqual(artwork.variant, { ...original, id: candidateId, sourceId: artwork.variant.sourceId });
   const before = await pixels(original.id);
@@ -493,18 +499,18 @@ test('whole-prop color runs offline, preserves registration and lighting, and su
     const response = await post('/scene/commands', { command: { commandId: randomUUID(), target: 'left',
       edit, expectedRevision: scene.revisionId } });
     assert.equal(response.statusCode, 201, response.body);
-    scene = BuiltScene.parse(response.json().scene);
+    scene = BuiltScene.parse(bodyOf(response, SceneBody).scene);
   };
   await edit({ type: 'SetPivot', variantId: original.id, pivot: { x: 12, y: 59 } });
   await edit({ type: 'SetLock', lock: 'artwork' });
-  const review = (await get('/candidates/' + candidateId)).json();
+  const review = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
   assert.deepEqual(review.pivot, { x: 12, y: 59 });
   const selection = { ...target, candidateId, revisionId: scene.revisionId, requestId: 'apply-color' };
   const lock = await post('/candidates/apply', selection);
   assert.equal(lock.statusCode, 409);
-  const applied = await post('/candidates/apply', { ...selection, confirmation: lock.json().confirmation });
+  const applied = await post('/candidates/apply', { ...selection, confirmation: bodyOf(lock, ConfirmationBody).confirmation });
   assert.equal(applied.statusCode, 201, applied.body);
-  const final = BuiltScene.parse(applied.json().scene);
+  const final = BuiltScene.parse(bodyOf(applied, SceneBody).scene);
   assert.deepEqual(drawScene(final).sprites, drawScene(scene).sprites.map(s =>
     s.imageId === original.id ? { ...s, imageId: candidateId } : s));
   const store = memoryStore();
@@ -525,26 +531,26 @@ test('whole-prop color runs offline, preserves registration and lighting, and su
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('offline generation waits while local color runs, and a part-specific request reaches the provider', async t => {
+void test('offline generation waits while local color runs, and a part-specific request reaches the provider', async t => {
   const { post, get, db, artworkRoot, target, turn, dir } = await fixture(t);
-  const submit = async (prompt: string) => (await post('/refinements', {
+  const submit = async (prompt: string) => bodyOf(await post('/refinements', {
     requestId: randomUUID(), payload: { kind: 'refine', ...target, change: { kind: 'prompt', prompt } },
-  })).json().id;
+  }), JobView).id;
   const prompt = 'Make the lantern handle red';
   const handle = await submit(prompt);
   const color = await submit('Make this red');
   const handler = refinementHandler(db, artworkRoot);
   await runTurn(db, undefined, handler, { now: () => 1000 });
   await runTurn(db, undefined, handler, { now: () => 1001 });
-  const waiting = (await get('/refinements/' + handle)).json();
+  const waiting = bodyOf(await get('/refinements/' + handle), RefinementBody);
   assert.equal(waiting.job.state, 'waiting');
   assert.deepEqual(waiting.workflow, selectLayerWorkflow('regenerate'));
-  assert.equal((await get('/jobs/' + color)).json().state, 'completed');
+  assert.equal(bodyOf(await get('/jobs/' + color), JobView).state, 'completed');
   const png = await designPng();
   const provider = await turn(png);
   assert.equal((await provider.submitted).prompt['2']!.inputs.text, designPrompt(prompt));
-  const result = (await get('/jobs/' + handle)).json().result;
-  const generated = (await get('/candidates/' + result.variantId)).json().artwork;
+  const result = bodyOf(await get('/jobs/' + handle), CandidateJob).result;
+  const generated = bodyOf(await get('/candidates/' + result.variantId), CandidateBody).artwork;
   assert.equal(generated.provider, 'comfyui');
   assert.notEqual(generated.variant.maskId, 'left-cutout');
 
@@ -556,7 +562,7 @@ test('offline generation waits while local color runs, and a part-specific reque
     await backupPoint(dir, memoryStore());
     const server = await turn(await designPng(256, 512));
     assert.equal((await server.submitted).prompt['2']!.inputs.text, 'Make this red');
-    const old = (await get('/refinements/' + historical)).json();
+    const old = bodyOf(await get('/refinements/' + historical), RefinementBody);
     assert.equal(old.job.state, 'completed');
     assert.deepEqual(old.workflow, { id: 'flux-variant', version });
   }
@@ -569,7 +575,7 @@ async function legacyDesign(t: TestContext, version: 'v1' | 'v2') {
   const saved = (id: string) => db.read(tx => frozen(tx, scope.projectId, id));
   const pin = (id: string) => db.write(tx => tx.run(`UPDATE refinements SET spec=json_set(
     json_remove(spec,'$.designInput'),'$.workflow.version',?) WHERE job=?`, version, id));
-  const job = version === 'v1' ? (await flag('left')({ strategy: 'regenerate' })).json()
+  const job = version === 'v1' ? bodyOf(await flag('left')({ strategy: 'regenerate' }), JobView)
     : await submit('Add a metal handle');
   if (version === 'v2') pin(job.id);
   assert.equal(saved(job.id).workflow.version, version);
@@ -580,7 +586,7 @@ async function legacyDesign(t: TestContext, version: 'v1' | 'v2') {
 }
 
 for (const version of ['v1', 'v2'] as const) {
-  test('new design after applying ' + version + ' uses selected coverage while historical requests stay pinned', async t => {
+  void test('new design after applying ' + version + ' uses selected coverage while historical requests stay pinned', async t => {
     const { apply, submit, dir, saved, original, pin, scope, turn, result, png } = await legacyDesign(t, version);
     await apply(original);
     const older = await submit('Add a wooden grip');
@@ -596,7 +602,7 @@ for (const version of ['v1', 'v2'] as const) {
     await checkRestoredDesign(dir, scope.projectId, saved, [original.jobId, older.id, fresh.id]);
   });
 
-  test('explicit upgrade through repeated ' + version + ' generations recovers the original mask', async t => {
+  void test('explicit upgrade through repeated ' + version + ' generations recovers the original mask', async t => {
     const { retry, turn, png, saved, get, result, db, dir, scope, original, first } = await legacyDesign(t, version);
     const repeat = await retry(original.jobId);
     assert.equal(saved(repeat.id).workflow.version, version);
@@ -608,7 +614,7 @@ for (const version of ['v1', 'v2'] as const) {
       settle(tx, claimNext(tx, now)!, { kind: 'blocked', reason: 'missing_dependency' },
         { canPublish: () => false, publish: () => undefined }, now);
     });
-    const details = async () => (await get('/refinements/' + blocked.id)).json();
+    const details = async () => bodyOf(await get('/refinements/' + blocked.id), RefinementBody);
     assert.equal((await details()).canUpgrade, true);
     const upgrade = await retry(repeated.jobId, { workflow: 'latest', upgradeOf: blocked.id });
     assert.equal(saved(upgrade.id).workflow.version, 'v4');
@@ -622,12 +628,12 @@ for (const version of ['v1', 'v2'] as const) {
 }
 
 for (const selection of ['unrelated design', 'same crop with another mask']) {
-  test('upgrading a 1900 design repeat uses the report after selecting ' + selection, async t => {
+  void test('upgrading a 1900 design repeat uses the report after selecting ' + selection, async t => {
     const { original, submit, flag, apply, turn, retry, png, db, result, dir, scope, saved, get } =
       await legacyDesign(t, 'v2');
     const source = saved(original.jobId).parent;
     const different = selection === 'unrelated design';
-    const other = different ? await submit('Add a wooden base') : (await flag('left')()).json();
+    const other = different ? await submit('Add a wooden base') : bodyOf(await flag('left')(), JobView);
     await turn(different ? await designPng() : await white(40, 80));
     const selected = await result(other.id);
     await apply(selected);
@@ -666,7 +672,7 @@ for (const selection of ['unrelated design', 'same crop with another mask']) {
   });
 }
 
-test('design upgrades stop at unrelated operations and reject cyclic, missing or cross-asset input links', async t => {
+void test('design upgrades stop at unrelated operations and reject cyclic, missing or cross-asset input links', async t => {
   const { original, turn, retry, png, db, result, get } = await legacyDesign(t, 'v2');
   const repeat = await retry(original.jobId);
   await turn(png);
@@ -677,7 +683,7 @@ test('design upgrades stop at unrelated operations and reject cyclic, missing or
     'UPDATE artwork_variants SET record=? WHERE id=?', JSON.stringify(record), original.artwork.variant.id));
   db.write(tx => tx.run(`UPDATE artwork_variants SET record=json_set(record,
     '$.settings.operation.prompt','A different operation') WHERE id=?`, original.artwork.variant.id));
-  assert.equal((await details()).json().canUpgrade, false);
+  assert.equal(bodyOf(await details(), RefinementBody).canUpgrade, false);
   for (const id of [repeated.artwork.variant.id, 'right-1', 'missing-input']) {
     const invalid = structuredClone(original.artwork);
     invalid.settings.inputVariantId = id;
@@ -711,7 +717,7 @@ async function checkRestoredDesign(dir: string, project: string, saved: (id: str
   } finally { restored.close(); }
 }
 
-test('generated design pins selected coverage across Apply, retry and recovery', async t => {
+void test('generated design pins selected coverage across Apply, retry and recovery', async t => {
   const { db, scope, dir, color, apply, submit, result, retry, turn } = await colorSession(t);
   const blue = await color('blue');
   await apply(blue);
@@ -752,34 +758,34 @@ test('generated design pins selected coverage across Apply, retry and recovery',
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('a retired color workflow blocks until an explicit same-workflow upgrade', async t => {
+void test('a retired color workflow blocks until an explicit same-workflow upgrade', async t => {
   const { db, post, get, artworkRoot, target, dir } = await fixture(t);
   db.write(tx => tx.run(`UPDATE artwork_variants SET record=json_set(record,
     '$.workflow.id','guided-color','$.workflow.version','retired') WHERE id=?`, target.variantId));
   const payload = { kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Paint it red' } };
-  const job = (await post('/refinements', { requestId: 'old', payload })).json();
+  const job = bodyOf(await post('/refinements', { requestId: 'old', payload }), JobView);
   const handler = refinementHandler(db, artworkRoot);
   await runTurn(db, undefined, handler);
-  const old = (await get('/refinements/' + job.id)).json();
+  const old = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   assert.equal(old.blockedReason, 'unknown_workflow');
   assert.equal(old.canUpgrade, true);
   const next = await post('/refinements', { requestId: 'new', payload, workflow: 'latest', upgradeOf: job.id });
   assert.equal(next.statusCode, 201, next.body);
   await runTurn(db, undefined, handler);
-  const updated = (await get('/refinements/' + next.json().id)).json();
+  const updated = bodyOf(await get('/refinements/' + bodyOf(next, JobView).id), RefinementBody);
   assert.deepEqual(updated.workflow, { id: 'guided-color', version: 'v1' });
   assert.equal(updated.job.state, 'completed');
   await backupPoint(dir, memoryStore());
 });
 
-test('color rejects a mismatched mask or damaged lighting before publishing anything', async t => {
+void test('color rejects a mismatched mask or damaged lighting before publishing anything', async t => {
   const { db, post, get, artworkRoot, scope, target, first } = await fixture(t);
   const variant = first.variants.find(v => v.id === target.variantId)!;
   const handler = refinementHandler(db, artworkRoot);
   for (const id of [variant.maskId!, variant.effects!.shadow]) {
-    const job = (await post('/refinements', { requestId: randomUUID(), payload: {
+    const job = bodyOf(await post('/refinements', { requestId: randomUUID(), payload: {
       kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Paint it red' },
-    } })).json();
+    } }), JobView);
     const row = db.read(tx => tx.get('SELECT batch,slot,sha256 FROM artwork_files WHERE project=? AND id=?',
       scope.projectId, id))!;
     const path = join(artworkRoot, String(row.batch), String(row.slot));
@@ -791,7 +797,7 @@ test('color rejects a mismatched mask or damaged lighting before publishing anyt
       db.write(tx => tx.run('UPDATE artwork_files SET sha256=? WHERE id=?', createHash('sha256').update(mask).digest('hex'), id));
     } else await writeFile(path, 'bad pixels');
     await runTurn(db, undefined, handler);
-    const details = (await get('/refinements/' + job.id)).json();
+    const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
     assert.equal(details.blockedReason, 'invalid_artwork');
     assert.equal(details.job.result, null);
     await writeFile(path, bytes);
@@ -799,36 +805,36 @@ test('color rejects a mismatched mask or damaged lighting before publishing anyt
   }
 });
 
-test('color after a mask correction pins that exact cutout on repeat and permits explicit generation', async t => {
+void test('color after a mask correction pins that exact cutout on repeat and permits explicit generation', async t => {
   const { post, get, db, dir, mask, artworkRoot, scope, target, turn } = await fixture(t);
-  const edge = (await post('/refinements', mask)).json();
+  const edge = bodyOf(await post('/refinements', mask), JobView);
   await turn(await white(44, 80));
-  const corrected = (await get('/jobs/' + edge.id)).json().result.variantId;
+  const corrected = bodyOf(await get('/jobs/' + edge.id), CandidateJob).result.variantId;
   const applied = await post('/candidates/apply', { ...target, candidateId: corrected, requestId: 'accept-edge' });
-  const scene = BuiltScene.parse(applied.json().scene);
+  const scene = BuiltScene.parse(bodyOf(applied, SceneBody).scene);
   const variant = scene.variants.find(v => v.id === corrected)!;
-  const local = (await post('/refinements', { requestId: 'ruby', payload: {
+  const local = bodyOf(await post('/refinements', { requestId: 'ruby', payload: {
     kind: 'refine', ...target, variantId: corrected, revisionId: scene.revisionId,
     change: { kind: 'prompt', prompt: 'Make this red' },
-  } })).json();
+  } }), JobView);
   const handler = refinementHandler(db, artworkRoot);
   await runTurn(db, undefined, handler);
-  const first = (await get('/jobs/' + local.id)).json().result.variantId;
-  const { artwork } = (await get('/candidates/' + first)).json();
-  assert.equal(artwork.settings.color.variantId, corrected);
+  const first = bodyOf(await get('/jobs/' + local.id), CandidateJob).result.variantId;
+  const { artwork } = bodyOf(await get('/candidates/' + first), CandidateBody);
+  assert.equal(z.object({ variantId: z.string() }).parse(artwork.settings.color).variantId, corrected);
   assert.equal(artwork.settings.lighting, 'silhouette-v1');
   assert.equal(artwork.variant.maskId, variant.maskId);
   assert.deepEqual(artwork.variant.crop, variant.crop);
   const issue = db.read(tx => chatHistory(tx, scope.projectId).entries.find(e =>
     e.jobId === local.id && e.message.kind === 'issue'))?.message;
   assert.ok(issue?.kind === 'issue');
-  const retry = async (options: object) => (await post('/jobs/' + local.id + '/control', {
+  const retry = async (options: object) => bodyOf(await post('/jobs/' + local.id + '/control', {
     kind: 'retryElement', elementId: 'left', issueId: issue.issueId, requestId: randomUUID(), ...options,
-  })).json().id;
+  }), JobView).id;
   const repeat = await retry({});
   await backupPoint(dir, memoryStore());
   await runTurn(db, undefined, handler);
-  const repeated = (await get('/jobs/' + repeat)).json().result.variantId;
+  const repeated = bodyOf(await get('/jobs/' + repeat), CandidateJob).result.variantId;
   assert.deepEqual((await get('/files/' + repeated)).rawPayload, (await get('/files/' + first)).rawPayload);
   const redesign = await retry({ strategy: 'regenerate', workflow: 'latest' });
   const saved = db.read(tx => frozen(tx, scope.projectId, redesign));
@@ -838,23 +844,23 @@ test('color after a mask correction pins that exact cutout on repeat and permits
   await backupPoint(dir, memoryStore());
 });
 
-test('preservation retries keep full color unless upgraded, while an artist redesign uses the latest graph', async t => {
+void test('preservation retries keep full color unless upgraded, while an artist redesign uses the latest graph', async t => {
   const { flag, dir, db, scope, post, target } = await fixture(t);
   const spec = (id: string) => db.read(tx => frozen(tx, scope.projectId, id));
   const defaults: string[] = [];
   const reports = ['frame', 'left'].map(id => ({ role: id, retry: flag(id), latest: flag(id) }));
   for (const { role, retry, latest } of reports) {
-    const id = (await retry({ strategy: 'regenerate' })).json().id;
+    const id = bodyOf(await retry({ strategy: 'regenerate' }), JobView).id;
     defaults.push(id);
     assert.deepEqual(spec(id).workflow, { id: 'flux-variant', version: 'v1' });
-    const upgrade = (await latest({ strategy: 'regenerate', workflow: 'latest' })).json();
+    const upgrade = bodyOf(await latest({ strategy: 'regenerate', workflow: 'latest' }), JobView);
     assert.deepEqual(spec(upgrade.id).workflow, { id: 'flux-variant', version: role === 'frame' ? 'v2' : 'v4' });
     assert.deepEqual(spec(upgrade.id).operation, spec(id).operation);
   }
   const artist = await post('/refinements', { requestId: 'redesign', payload: {
     kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Make a blue glass orb' },
   } });
-  assert.deepEqual(spec(artist.json().id).workflow, { id: 'flux-variant', version: 'v4' });
+  assert.deepEqual(spec(bodyOf(artist, JobView).id).workflow, { id: 'flux-variant', version: 'v4' });
   await backupPoint(dir, memoryStore());
   // A previously queued preservation retry may have frozen v2 before the default changed.
   for (const id of defaults) {
@@ -864,10 +870,10 @@ test('preservation retries keep full color unless upgraded, while an artist rede
   for (const id of defaults) assert.equal(spec(id).workflow.version, 'v2');
 });
 
-test('recovery checks the frozen request, revision, input files and candidate against its job', async t => {
+void test('recovery checks the frozen request, revision, input files and candidate against its job', async t => {
   const { dir, db, mask, post, turn, flag } = await fixture(t);
   const retry = flag('left');
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   const damage = async (id: string, changes: string) => {
     const row = db.write(tx => tx.get('DELETE FROM refinements WHERE job=? RETURNING *', id))!;
     const restore = () => db.write(tx => tx.run(
@@ -893,18 +899,18 @@ test('recovery checks the frozen request, revision, input files and candidate ag
   await turn(await white(44, 80));
   await damage(job.id, "candidate='left-1'");
   await damage(job.id, 'original=NULL');
-  const next = (await retry({ strategy: 'extract' })).json();
+  const next = bodyOf(await retry({ strategy: 'extract' }), JobView);
   await damage(next.id, '');
   await damage(next.id, "request=json_set(request,'$.strategy','regenerate')");
   await damage(next.id, "spec=json_set(spec,'$.operation.sourceId','gone')");
   await backupPoint(dir, memoryStore());
 });
 
-test('recovery verifies both candidate lineage IDs against the frozen inputs', async t => {
+void test('recovery verifies both candidate lineage IDs against the frozen inputs', async t => {
   const { dir, db, post, mask, turn, get } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   await turn(await white(44, 80));
-  const candidateId = (await get('/jobs/' + job.id)).json().result.variantId;
+  const candidateId = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
   const original = db.read(tx => tx.get('SELECT record FROM artwork_variants WHERE id=?', candidateId))!.record!;
   for (const field of ['inputVariantId', 'maskVariantId', 'reportedVariantId']) {
     db.write(tx => tx.run('UPDATE artwork_variants SET record=json_set(?,?,?) WHERE id=?',
@@ -913,10 +919,10 @@ test('recovery verifies both candidate lineage IDs against the frozen inputs', a
   }
 });
 
-test('the 1900 writer can chain two correction retries and recover both reports', async t => {
+void test('the 1900 writer can chain two correction retries and recover both reports', async t => {
   const { dir, db, scope, mask, post, turn, first } = await fixture(t);
   const { projectId } = scope;
-  let jobId = (await post('/refinements', mask)).json().id;
+  let jobId = bodyOf(await post('/refinements', mask), JobView).id;
   const matte = await white(44, 80);
   await turn(matte);
   const reports: string[] = [];
@@ -931,7 +937,7 @@ test('the 1900 writer can chain two correction retries and recover both reports'
       reports.push(id);
       const { settings, workflow } = getArtwork(tx, projectId, id);
       // The still-running 1900 API uses inputVariantId as the mask input.
-      const prior = getArtwork(tx, projectId, String(settings.inputVariantId)).variant;
+      const prior = getArtwork(tx, projectId, z.string().parse(settings.inputVariantId)).variant;
       const spec = { role: 'prop', elementId: 'left', revisionId: first.revisionId, grid: first.grid,
         parent: first.variants.find(v => v.id === 'left-1'), prior, operation: settings.operation, workflow };
       tx.run('INSERT INTO refinements(project,job,request,spec) VALUES(?,?,?,?)',
@@ -961,7 +967,7 @@ test('the 1900 writer can chain two correction retries and recover both reports'
   } finally { restored.close(); }
 });
 
-test('recovery distinguishes legacy jobs from refinements across the 1900 and 1901 upgrades', async t => {
+void test('recovery distinguishes legacy jobs from refinements across the 1900 and 1901 upgrades', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legacy-refine-'));
   const db = openDatabase(join(dir, 'scenaria.sqlite'));
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -1052,9 +1058,9 @@ test('recovery distinguishes legacy jobs from refinements across the 1900 and 19
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('a saved 1900 correction over budget blocks before probing or retrying', async t => {
+void test('a saved 1900 correction over budget blocks before probing or retrying', async t => {
   const { db, scope, dir, post, get, mask, artworkRoot } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   const marks = JSON.stringify([{ mode: 'remove', radius: 36, points: Array(16384).fill({ x: 23, y: 121 }) }]);
   db.write(tx => {
     tx.run(`UPDATE worker_jobs SET refinement_version=1900,
@@ -1064,36 +1070,37 @@ test('a saved 1900 correction over budget blocks before probing or retrying', as
   });
   await backupPoint(dir, memoryStore());
   await runTurn(db, undefined, refinementHandler(db, artworkRoot));
-  const details = (await get('/refinements/' + job.id)).json();
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   assert.equal(details.job.state, 'blocked');
   assert.ok(details.blockedReason);
-  assert.match(details.warning, /brush/i);
+  assert.match(details.warning!, /brush/i);
   assert.equal(db.read(tx => getJob(tx, scope.projectId, job.id))?.retries, 0);
 });
 
-test('an edge correction and a new design follow the moved anchor and survive reopening', async t => {
+void test('an edge correction and a new design follow the moved anchor and survive reopening', async t => {
   const { dir, post, get, mask, first, stranger, turn, flag, scope } = await fixture(t);
   const edit = async (target: string, edit: object) => {
-    const expectedRevision = (await get('/scene')).json().scene.revisionId;
+    const expectedRevision = bodyOf(await get('/scene'), SceneBody).scene.revisionId;
     const response = await post('/scene/commands', {
       command: { commandId: randomUUID(), expectedRevision, target, edit },
     });
     assert.equal(response.statusCode, 201, response.body);
-    return BuiltScene.parse(response.json().scene);
+    return BuiltScene.parse(bodyOf(response, SceneBody).scene);
   };
   await edit('left-shadow', { type: 'MoveElement', position: { x: 3, y: 5 } });
   await edit('left-glow', { type: 'AdjustEffect', tint: '#abcdef', opacity: 0.37 });
   const manual = await edit('left', { type: 'SetPivot', variantId: 'left-1', pivot: { x: 13, y: 75 } });
   mask.payload.revisionId = manual.revisionId;
-  const job = (await post('/refinements', mask)).json();
-  const details = (await get('/refinements/' + job.id)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
+  assert.ok(details.operation.kind === 'refine');
   assert.equal(details.operation.maskId, 'left-cutout');
   assert.deepEqual(details.operation.marks, mask.payload.change.marks);
   assert.deepEqual(details.workflow, selectLayerWorkflow('refine'));
   assert.equal((await get('/candidates/unknown')).statusCode, 404);
   assert.equal((await post('/candidates/apply', {})).statusCode, 400);
   assert.equal((await get('/refinements/' + job.id, stranger)).statusCode, 404);
-  assert.equal((await get('/scene')).json().scene.variants.length, first.variants.length);
+  assert.equal(bodyOf(await get('/scene'), SceneBody).scene.variants.length, first.variants.length);
   const original = syntheticImages().get('left-1')!;
   const coverage = Buffer.alloc(44 * 80);
   for (let i = 0; i < 40 * 80; i++) coverage[Math.floor(i / 40) * 44 + 4 + i % 40] = original[i * 4 + 3]!;
@@ -1104,13 +1111,13 @@ test('an edge correction and a new design follow the moved anchor and survive re
   await turn(matte, async () => {
     await edit('left', { type: 'MoveElement', position: { x: 81, y: 144 } });
   });
-  const moved = BuiltScene.parse((await get('/scene')).json().scene);
+  const moved = BuiltScene.parse(bodyOf(await get('/scene'), SceneBody).scene);
   assert.equal(moved.variants.length, 4);
-  const result = (await get('/jobs/' + job.id)).json();
+  const result = bodyOf(await get('/jobs/' + job.id), CandidateJob);
   assert.equal(result.state, 'completed', JSON.stringify(result));
   const candidateId = result.result.variantId;
   assert.equal((await get('/candidates/' + candidateId, stranger)).statusCode, 404);
-  const item = (await get('/candidates/' + candidateId)).json();
+  const item = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
   assert.equal(item.current, 'left-1');
   const bypass = await post('/scene/commands', { command: {
     commandId: 'bypass', expectedRevision: moved.revisionId, target: 'left',
@@ -1118,10 +1125,10 @@ test('an edge correction and a new design follow the moved anchor and survive re
   } });
   assert.equal(bypass.statusCode, 404);
   assert.equal(item.artwork.settings.lightingClearance, 'tight');
-  const originalFile = await get('/files/' + item.artwork.settings.originalId);
+  const originalFile = await get('/files/' + z.string().parse(item.artwork.settings.originalId));
   assert.equal(originalFile.statusCode, 200);
   assert.equal((await sharp(originalFile.rawPayload).metadata()).exif, undefined);
-  assert.ok((await get('/jobs')).json().chat.entries.some((e: { message: { kind: string } }) => e.message.kind === 'issue'));
+  assert.ok(bodyOf(await get('/jobs'), JobSnapshot).chat.entries.some((e: { message: { kind: string } }) => e.message.kind === 'issue'));
   assert.equal(item.artwork.variant.crop.region.x, 2);
   assert.deepEqual(item.pivot, { x: 17, y: 75 });
   const pixels = async (id: string) => sharp((await get('/files/' + id)).rawPayload).ensureAlpha().raw().toBuffer();
@@ -1134,11 +1141,11 @@ test('an edge correction and a new design follow the moved anchor and survive re
   const response = await post('/candidates/apply', apply);
   assert.equal(response.statusCode, 201, response.body);
   assert.deepEqual((await post('/candidates/apply', apply)).json(), response.json());
-  const changed = BuiltScene.parse(response.json().scene);
+  const changed = BuiltScene.parse(bodyOf(response, SceneBody).scene);
   const sprite = (scene: BuiltScene, id: string) => drawScene(scene).sprites.find(s => s.elementId === id)!;
   assert.deepEqual(transformPoint(sprite(changed, 'left-art').transform, { x: 17, y: 75 }), { x: 81, y: 144 });
-  assert.deepEqual(sprite(changed, 'left-shadow').imageId, item.artwork.variant.effects.shadow);
-  assert.deepEqual(sprite(changed, 'left-glow').imageId, item.artwork.variant.effects.glow);
+  assert.deepEqual(sprite(changed, 'left-shadow').imageId, item.artwork.variant.effects!.shadow);
+  assert.deepEqual(sprite(changed, 'left-glow').imageId, item.artwork.variant.effects!.glow);
   assert.deepEqual(changed.layouts, moved.layouts);
   const prompt = '  Give this lantern a tall stepped roof  ';
   const design = await post('/refinements', { requestId: 'design', payload: {
@@ -1147,7 +1154,7 @@ test('an edge correction and a new design follow the moved anchor and survive re
   } });
   assert.equal(design.statusCode, 201, design.body);
   const server = await turn(await designPng(416));
-  const next = (await get('/jobs/' + design.json().id)).json();
+  const next = bodyOf(await get('/jobs/' + bodyOf(design, JobView).id), CandidateJob);
   assert.equal(next.state, 'completed', JSON.stringify(next));
   assert.equal((await server.submitted).prompt['2']!.inputs.text, designPrompt(prompt));
   const designId = next.result.variantId;
@@ -1158,7 +1165,7 @@ test('an edge correction and a new design follow the moved anchor and survive re
   const selected = await post('/candidates/apply', { ...apply, requestId: 'applyDesign',
     revisionId: changed.revisionId, variantId: candidateId, candidateId: designId });
   assert.equal(selected.statusCode, 201, selected.body);
-  const reopened = BuiltScene.parse((await get('/scene')).json().scene);
+  const reopened = BuiltScene.parse(bodyOf(await get('/scene'), SceneBody).scene);
   assert.deepEqual(reopened.variants.filter(v => v.assetId === 'left').map(v => v.id),
     ['left-1', candidateId, designId]);
   assert.deepEqual(reopened.layouts, moved.layouts);
@@ -1189,7 +1196,7 @@ test('an edge correction and a new design follow the moved anchor and survive re
     const replay = restored.write(tx => applyCandidate(tx, scope, apply));
     assert.deepEqual(replay.scene, changed);
     assert.deepEqual(replay.inverse?.edit, { type: 'SelectVariant', variantId: 'left-1' });
-    const retryId = pending.json().id;
+    const retryId = bodyOf(pending, JobView).id;
     restored.read(tx => {
       assert.deepEqual(openScene(tx, scope).scene, returned);
       const opening = chatHistory(tx, scope.projectId).entries.find(e => e.jobId === job.id);
@@ -1210,6 +1217,7 @@ test('an edge correction and a new design follow the moved anchor and survive re
     const files = artworkStore(restored, join(destination, 'art'));
     for (const fileId of ['painting', 'left-cutout', item.artwork.variant.maskId, generatedVariant.sourceId]) {
       const originalBytes = (await get('/files/' + fileId)).rawPayload;
+      assert.ok(fileId);
       assert.deepEqual((await files.read(scope.projectId, fileId)).bytes, originalBytes);
     }
   } finally { restored.close(); }
@@ -1222,7 +1230,7 @@ function designPng(width = 384, height = 768) {
 }
 
 for (const kind of ['refine', 'extract']) {
-  test('a legacy prop keeps source pixels registered on ' + kind + ' until an explicit reset', async t => {
+  void test('a legacy prop keeps source pixels registered on ' + kind + ' until an explicit reset', async t => {
     const { first, get, post, target, turn, mask, flag, dir } = await fixture(t, { legacy: true });
     const pad = kind === 'refine' ? 4 : 0;
     mask.payload.change.marks[0]!.points = [{ x: 4, y: 82 }];
@@ -1230,13 +1238,13 @@ for (const kind of ['refine', 'extract']) {
     const matte = await sharp(legacyAlpha(pad), { raw: { width: 40 + pad, height: 80 + pad, channels: 1 } })
       .png().toBuffer();
     await turn(matte);
-    const candidateId = (await get('/jobs/' + job.json().id)).json().result.variantId;
+    const candidateId = bodyOf(await get('/jobs/' + bodyOf(job, JobView).id), CandidateJob).result.variantId;
     let scene = first;
     const send = async (path: string, body: object) => {
       const response = await post(path, body);
       assert.equal(response.statusCode, 201, response.body);
-      scene = BuiltScene.parse(response.json().scene);
-      return response.json().inverse;
+      scene = BuiltScene.parse(bodyOf(response, SceneBody).scene);
+      return bodyOf(response, SceneBody).inverse;
     };
     const command = (input: object) => send('/scene/commands', { command: {
       target: 'left', ...input, commandId: randomUUID(), expectedRevision: scene.revisionId,
@@ -1248,24 +1256,24 @@ for (const kind of ['refine', 'extract']) {
       .filter(s => s.elementId.startsWith('left-'))
       .map(s => transformPoint(s.transform, { x: 20 + offset, y: 62 + offset }));
     const before = base(scene, 0);
-    const review = (await get('/candidates/' + candidateId)).json();
+    const review = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
     const inferred = { x: 20 + pad, y: 62 + pad };
     assert.deepEqual(review.artwork.variant.pivot, inferred);
     const inverse = await choose();
     assert.deepEqual(base(scene, pad), before);
     assert.deepEqual(review.pivot, { x: 20 + pad, y: 74 + pad });
     await command({ edit: { type: 'SetPivot', variantId: candidateId, pivot: null } });
-    await command(inverse);
-    assert.deepEqual((await get('/candidates/' + candidateId)).json().pivot, inferred);
+    await command(inverse!);
+    assert.deepEqual(bodyOf(await get('/candidates/' + candidateId), CandidateBody).pivot, inferred);
     await choose();
     assert.deepEqual(base(scene, pad)[0], first.layouts.landscape.placements.left!.position);
     await backupPoint(dir, memoryStore());
   });
 }
 
-test('a shorter redesign stays on the floor recovered by Keep, through comparison, Apply and reopen', async t => {
+void test('a shorter redesign stays on the floor recovered by Keep, through comparison, Apply and reopen', async t => {
   const { submit, apply, turn, send, selection, result, mask, get, post, edit, dir } = await colorSession(t);
-  const read = async () => BuiltScene.parse((await get('/scene')).json().scene);
+  const read = async () => BuiltScene.parse(bodyOf(await get('/scene'), SceneBody).scene);
   await edit({ type: 'MoveElement', position: { x: 71, y: 130 } });
   await edit({ type: 'ResizeElement', scaleX: 1.25, scaleY: 1.5 });
   // Keep exposes a support below the extraction. Its lowest row is off center.
@@ -1315,8 +1323,8 @@ test('a shorter redesign stays on the floor recovered by Keep, through compariso
   await apply(design);
   check(await read(), pivot);
   assert.deepEqual(design.pivot, { x: 18, y: 48 });
-  assert.deepEqual((await get('/candidates/' + id)).json().pivot, design.pivot);
-  const late = (await get('/candidates/' + alternative)).json();
+  assert.deepEqual(bodyOf(await get('/candidates/' + id), CandidateBody).pivot, design.pivot);
+  const late = bodyOf(await get('/candidates/' + alternative), CandidateBody);
   assert.equal(late.superseded, true);
   assert.deepEqual(late.pivot, other.pivot);
   assert.equal((await post('/candidates/apply', { ...selection(), requestId: randomUUID(),
@@ -1331,13 +1339,13 @@ test('a shorter redesign stays on the floor recovered by Keep, through compariso
   // A deliberate reset on the retained design opts out of registration.
   await edit({ type: 'SetPivot', variantId: id, pivot: null });
   await edit({ type: 'SelectVariant', variantId: kept.artwork.variant.id });
-  assert.deepEqual((await get('/candidates/' + id)).json().pivot, pivot);
+  assert.deepEqual(bodyOf(await get('/candidates/' + id), CandidateBody).pivot, pivot);
   await apply(design);
-  assert.deepEqual((await get('/candidates/' + id)).json().pivot, pivot);
+  assert.deepEqual(bodyOf(await get('/candidates/' + id), CandidateBody).pivot, pivot);
   await backupPoint(dir, memoryStore());
 });
 
-test('a pivot deliberately set on the original remains the anchor for a generated replacement', async t => {
+void test('a pivot deliberately set on the original remains the anchor for a generated replacement', async t => {
   const { edit, submit, turn, result } = await colorSession(t);
   await edit({ type: 'SetPivot', variantId: 'left-1', pivot: { x: 12, y: 41 } });
   const job = await submit('Replace the lantern with a vase');
@@ -1347,7 +1355,7 @@ test('a pivot deliberately set on the original remains the anchor for a generate
 });
 
 for (const route of ['recolor', 'correction', 'both']) {
-  test('design excludes the inherited artist displacement after ' + route, async t => {
+  void test('design excludes the inherited artist displacement after ' + route, async t => {
     const { edit, submit, turn, result, apply, color, expand, get, send, dir, scope, selection } = await colorSession(t);
     await edit({ type: 'SetPivot', variantId: 'left-1', pivot: { x: 12, y: 41 } });
     if (route !== 'correction') await apply(await color('red'));
@@ -1362,16 +1370,16 @@ for (const route of ['recolor', 'correction', 'both']) {
     const automatic = { x: pivot.x + (route === 'recolor' ? 0 : 2), y: pivot.y };
     assert.deepEqual(design.pivot, automatic);
     if (route !== 'both') return;
-    const review = async () => (await get('/candidates/' + id)).json().pivot;
+    const review = async () => bodyOf(await get('/candidates/' + id), CandidateBody).pivot;
     const command = async (change: object) => send('/scene/commands', { command: {
-      commandId: randomUUID(), target: 'left', ...change, expectedRevision: (await get('/scene')).json().scene.revisionId,
+      commandId: randomUUID(), target: 'left', ...change, expectedRevision: bodyOf(await get('/scene'), SceneBody).scene.revisionId,
     } });
     const reset = { edit: { type: 'SetPivot', variantId: base.variantId, pivot: null } };
     const { inverse } = await command(reset);
     assert.deepEqual(await review(), pivot);
-    await command(inverse);
+    await command(inverse!);
     assert.deepEqual(await review(), automatic);
-    const input = { ...base, revisionId: (await get('/scene')).json().scene.revisionId,
+    const input = { ...base, revisionId: bodyOf(await get('/scene'), SceneBody).scene.revisionId,
       candidateId: id, requestId: randomUUID() };
     const applied = await send('/candidates/apply', input);
     await send('/scene/restore', { commandId: 'restore', revisionId: base.revisionId,
@@ -1390,7 +1398,7 @@ for (const route of ['recolor', 'correction', 'both']) {
   });
 }
 
-test('reapplying a color after an explicit return to the same pivot updates the inherited choice', async t => {
+void test('reapplying a color after an explicit return to the same pivot updates the inherited choice', async t => {
   const { expand, color, apply, edit, submit, turn, result } = await colorSession(t);
   const kept = await expand();
   const red = await color('red');
@@ -1406,7 +1414,7 @@ test('reapplying a color after an explicit return to the same pivot updates the 
   assert.deepEqual(item.pivot, item.artwork.variant.pivot);
 });
 
-test('a resampled prompted prop lands on its visible base and retains an artist override', async t => {
+void test('a resampled prompted prop lands on its visible base and retains an artist override', async t => {
   const { first, get, post, target, turn } = await fixture(t, { legacy: true });
   const job = await post('/refinements', { requestId: 'design', payload: {
     kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Add a wide pedestal' },
@@ -1418,9 +1426,9 @@ test('a resampled prompted prop lands on its visible base and retains an artist 
     <path fill="#bb5522" d="M83 40h90v292h19v65H64v-65h19z"/>
     <rect x="218" y="461" width="13" height="13" opacity=".02"/>
   </svg>`)).png().toBuffer());
-  const candidateId = (await get('/jobs/' + job.json().id)).json().result.variantId;
-  const review = (await get('/candidates/' + candidateId)).json();
-  assert.equal(review.artwork.settings.operation.sourceId, 'painting');
+  const candidateId = bodyOf(await get('/jobs/' + bodyOf(job, JobView).id), CandidateJob).result.variantId;
+  const review = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
+  assert.equal(z.object({ sourceId: z.string() }).parse(review.artwork.settings.operation).sourceId, 'painting');
   assert.notEqual(review.artwork.variant.sourceId, 'painting');
   const alpha = await sharp((await get('/files/' + candidateId)).rawPayload).extractChannel('alpha').raw().toBuffer();
   assert.equal(Math.floor(alpha.findLastIndex(a => a >= 128) / 40), 61);
@@ -1432,11 +1440,11 @@ test('a resampled prompted prop lands on its visible base and retains an artist 
   });
   const selected = await apply(first.revisionId);
   assert.equal(selected.statusCode, 201, selected.body);
-  const { scene, inverse } = selected.json();
+  const { scene, inverse } = bodyOf(selected, SceneBody);
   const anchor = first.layouts.landscape.placements.left!.position;
   const check = (scene: BuiltScene, pivot: typeof base) => {
     assert.deepEqual(scene.layouts, first.layouts);
-    const { shadow, glow } = review.artwork.variant.effects;
+    const { shadow, glow } = review.artwork.variant.effects!;
     const sprites = drawScene(scene).sprites.filter(s => s.elementId.startsWith('left-'));
     assert.deepEqual(sprites.map(s => s.imageId), [shadow, glow, candidateId]);
     for (const sprite of sprites) assert.deepEqual(transformPoint(sprite.transform, pivot), anchor);
@@ -1447,48 +1455,48 @@ test('a resampled prompted prop lands on its visible base and retains an artist 
     expectedRevision: scene.revisionId, edit: { type: 'SetPivot', variantId: candidateId, pivot } } });
   assert.equal(adjusted.statusCode, 201, adjusted.body);
   const undo = await post('/scene/commands', { command: { ...inverse, commandId: 'undo',
-    expectedRevision: adjusted.json().scene.revisionId } });
+    expectedRevision: bodyOf(adjusted, SceneBody).scene.revisionId } });
   assert.equal(undo.statusCode, 201, undo.body);
-  assert.deepEqual((await get('/candidates/' + candidateId)).json().pivot, pivot);
-  const again = await apply(undo.json().scene.revisionId);
+  assert.deepEqual(bodyOf(await get('/candidates/' + candidateId), CandidateBody).pivot, pivot);
+  const again = await apply(bodyOf(undo, SceneBody).scene.revisionId);
   assert.equal(again.statusCode, 201, again.body);
-  check((await get('/scene')).json().scene, pivot);
+  check(bodyOf(await get('/scene'), SceneBody).scene, pivot);
 });
 
 const white = (width: number, height: number) =>
   sharp({ create: { width, height, channels: 3, background: '#fff' } }).png().toBuffer();
 
-test('cancelled work does not publish and a late competing design never replaces selected art', async t => {
+void test('cancelled work does not publish and a late competing design never replaces selected art', async t => {
   const { mask, target, post, get, turn, first } = await fixture(t);
-  const cancelled = (await post('/refinements', mask)).json();
+  const cancelled = bodyOf(await post('/refinements', mask), JobView);
   const matte = await white(44, 80);
   await turn(matte, async () => {
     await post('/jobs/' + cancelled.id + '/control', { kind: 'cancel' });
   });
-  const stopped = (await get('/jobs/' + cancelled.id)).json();
+  const stopped = bodyOf(await get('/jobs/' + cancelled.id), JobView);
   assert.equal(stopped.state, 'cancelled');
   assert.equal(stopped.result, null);
-  const submit = async (requestId: string) => (await post('/refinements', { ...mask, requestId })).json();
+  const submit = async (requestId: string) => bodyOf(await post('/refinements', { ...mask, requestId }), JobView);
   const a = await submit('first');
   const b = await submit('late');
   await turn(matte);
   const selection = async (id: string) => ({ ...target, requestId: randomUUID(),
-    candidateId: (await get('/jobs/' + id)).json().result.variantId });
+    candidateId: bodyOf(await get('/jobs/' + id), CandidateJob).result.variantId });
   const chosen = await selection(a.id);
   await turn(matte, async () => {
     assert.equal((await post('/candidates/apply', chosen)).statusCode, 201);
   });
   const late = await selection(b.id);
-  const retained = (await get('/candidates/' + late.candidateId)).json();
+  const retained = bodyOf(await get('/candidates/' + late.candidateId), CandidateBody);
   assert.equal(retained.superseded, true);
   assert.equal(retained.current, chosen.candidateId);
   assert.equal((await post('/candidates/apply', late)).statusCode, 409);
-  assert.equal((await get('/scene')).json().scene.variants.length, first.variants.length + 1);
+  assert.equal(bodyOf(await get('/scene'), SceneBody).scene.variants.length, first.variants.length + 1);
 });
 
-test('a child artwork lock set during generation blocks Apply', async t => {
+void test('a child artwork lock set during generation blocks Apply', async t => {
   const { mask, target, post, get, turn } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   await turn(await white(44, 80), async () => {
     const response = await post('/scene/commands', { command: {
       commandId: 'lock', expectedRevision: target.revisionId, target: 'left-glow',
@@ -1496,40 +1504,42 @@ test('a child artwork lock set during generation blocks Apply', async t => {
     } });
     assert.equal(response.statusCode, 201);
   });
-  const candidateId = (await get('/jobs/' + job.id)).json().result.variantId;
-  const revisionId = (await get('/scene')).json().scene.revisionId;
+  const candidateId = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
+  const revisionId = bodyOf(await get('/scene'), SceneBody).scene.revisionId;
   const apply = { ...target, requestId: 'accept', candidateId, revisionId };
   const lock = await post('/candidates/apply', apply);
   assert.equal(lock.statusCode, 409);
-  assert.equal(lock.json().code, 'locked');
-  assert.equal((await get('/candidates/' + candidateId)).json().current, target.variantId);
-  const accepted = await post('/candidates/apply', { ...apply, confirmation: lock.json().confirmation });
+  assert.equal(bodyOf(lock, ConfirmationBody).code, 'locked');
+  assert.equal(bodyOf(await get('/candidates/' + candidateId), CandidateBody).current, target.variantId);
+  const accepted = await post('/candidates/apply', { ...apply, confirmation: bodyOf(lock, ConfirmationBody).confirmation });
   assert.equal(accepted.statusCode, 201, accepted.body);
-  assert.equal(accepted.json().inverse.edit.variantId, 'left-1');
-  assert.equal(BuiltScene.parse(accepted.json().scene).hierarchy.elements.find(e => e.id === 'left-glow')?.lock, 'artwork');
+  const inverse = bodyOf(accepted, SceneBody).inverse;
+  assert.ok(inverse?.edit.type === 'SelectVariant');
+  assert.equal(inverse.edit.variantId, 'left-1');
+  assert.equal(BuiltScene.parse(bodyOf(accepted, SceneBody).scene).hierarchy.elements.find(e => e.id === 'left-glow')?.lock, 'artwork');
 });
 
-test('a selected candidate replays without classifying itself as superseded', async t => {
+void test('a selected candidate replays without classifying itself as superseded', async t => {
   const { mask, target, post, get, turn } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   await turn(await white(44, 80));
-  const candidateId = (await get('/jobs/' + job.id)).json().result.variantId;
+  const candidateId = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
   const apply = { ...target, candidateId, requestId: 'selected' };
   const first = await post('/candidates/apply', apply);
   assert.equal(first.statusCode, 201, first.body);
   assert.deepEqual((await post('/candidates/apply', apply)).json(), first.json());
-  assert.equal((await get('/candidates/' + candidateId)).json().superseded, false);
-  const undo = await post('/scene/commands', { command: { ...first.json().inverse, commandId: 'undo',
-    expectedRevision: first.json().scene.revisionId } });
+  assert.equal(bodyOf(await get('/candidates/' + candidateId), CandidateBody).superseded, false);
+  const undo = await post('/scene/commands', { command: { ...bodyOf(first, SceneBody).inverse, commandId: 'undo',
+    expectedRevision: bodyOf(first, SceneBody).scene.revisionId } });
   assert.equal(undo.statusCode, 201);
   const choose = async (requestId: string) => {
-    const item = (await get('/candidates/' + candidateId)).json();
+    const item = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
     assert.equal(item.superseded, false);
     const selection = { ...apply, requestId, revisionId: item.currentRevision, variantId: item.current };
     const result = await post('/candidates/apply', selection);
     assert.equal(result.statusCode, 201, result.body);
     assert.deepEqual((await post('/candidates/apply', selection)).json(), result.json());
-    return BuiltScene.parse(result.json().scene);
+    return BuiltScene.parse(bodyOf(result, SceneBody).scene);
   };
   let scene = await choose('again');
   const pivot = { x: 9, y: 33 };
@@ -1538,9 +1548,9 @@ test('a selected candidate replays without classifying itself as superseded', as
     const response = await post('/scene/commands', { command: {
       commandId: randomUUID(), target: 'left', expectedRevision: scene.revisionId, edit,
     } });
-    scene = BuiltScene.parse(response.json().scene);
+    scene = BuiltScene.parse(bodyOf(response, SceneBody).scene);
   }
-  assert.deepEqual((await get('/candidates/' + candidateId)).json().pivot, pivot);
+  assert.deepEqual(bodyOf(await get('/candidates/' + candidateId), CandidateBody).pivot, pivot);
   const selected = await choose('adjusted');
   assert.deepEqual(selected.variants, scene.variants);
   const left = selected.hierarchy.elements.find(e => e.id === 'left');
@@ -1548,12 +1558,12 @@ test('a selected candidate replays without classifying itself as superseded', as
   assert.deepEqual(left.pivots?.[candidateId], pivot);
 });
 
-test('only an explicit upgrade of the same blocked mask replaces its warning across recovery', async t => {
+void test('only an explicit upgrade of the same blocked mask replaces its warning across recovery', async t => {
   const { post, get, db, mask, dir, scope, target } = await fixture(t);
   db.write(tx => tx.run(`UPDATE artwork_variants SET record=json_set(record,
     '$.workflow.id','guided-mask','$.workflow.version','retired') WHERE id=?`, target.variantId));
   const send = (body: object) => post('/refinements', body);
-  const original = (await send(mask)).json();
+  const original = bodyOf(await send(mask), JobView);
   const upgrade = { ...mask, requestId: randomUUID(), workflow: 'latest', upgradeOf: original.id };
   assert.equal((await send(upgrade)).statusCode, 409);
   db.write(tx => {
@@ -1563,7 +1573,7 @@ test('only an explicit upgrade of the same blocked mask replaces its warning acr
       canPublish: () => false, publish: () => undefined,
     }, now);
   });
-  const details = async () => (await get('/refinements/' + original.id)).json();
+  const details = async () => bodyOf(await get('/refinements/' + original.id), RefinementBody);
   // Identical marks with an independent workflow choice are not a receipt.
   const independent = await send({ ...mask, requestId: randomUUID(), workflow: 'latest' });
   assert.equal(independent.statusCode, 201);
@@ -1575,10 +1585,10 @@ test('only an explicit upgrade of the same blocked mask replaces its warning acr
   assert.equal((await send({ ...upgrade, upgradeOf: 'unrelated' })).statusCode, 409);
   assert.equal((await send({ ...upgrade, workflow: undefined })).statusCode, 409);
   const publisher = { canPublish: () => false, publish: () => undefined };
-  db.write(tx => controlJob(tx, scope.projectId, independent.json().id, { kind: 'cancel' }));
+  db.write(tx => controlJob(tx, scope.projectId, bodyOf(independent, JobView).id, { kind: 'cancel' }));
   for (const state of ['cancelled', 'blocked', 'failed'] as const) {
     const request = { ...upgrade, requestId: randomUUID() };
-    const attempt = (await send(request)).json();
+    const attempt = bodyOf(await send(request), JobView);
     assert.equal((await details()).upgradedBy, attempt.id);
     db.write(tx => {
       const now = Date.now();
@@ -1591,14 +1601,14 @@ test('only an explicit upgrade of the same blocked mask replaces its warning acr
         for (let i = 0; i < 3; i++) settle(tx, claimNext(tx, now)!, { kind: 'reject' }, publisher, now);
       }
     });
-    assert.equal((await send(request)).json().state, state);
+    assert.equal(bodyOf(await send(request), JobView).state, state);
     assert.equal((await details()).canUpgrade, true);
     assert.equal((await details()).upgradedBy, null);
   }
   const accepted = await send(upgrade);
   assert.equal(accepted.statusCode, 201, accepted.body);
-  const id = accepted.json().id;
-  assert.equal((await send(upgrade)).json().id, id);
+  const id = bodyOf(accepted, JobView).id;
+  assert.equal(bodyOf(await send(upgrade), JobView).id, id);
   assert.equal((await send({ ...upgrade, requestId: randomUUID() })).statusCode, 409);
   assert.equal((await details()).upgradedBy, id);
   assert.equal((await details()).canUpgrade, false);
@@ -1612,7 +1622,7 @@ test('only an explicit upgrade of the same blocked mask replaces its warning acr
     assert.equal(restored.read(tx => upgradedBy(tx, scope.projectId, original.id)), id);
     assert.equal(restored.read(tx => upgradedBy(tx, 'another-project', original.id)), null);
   } finally { restored.close(); }
-  const sibling = (await send({ ...mask, requestId: randomUUID(), workflow: 'latest' })).json();
+  const sibling = bodyOf(await send({ ...mask, requestId: randomUUID(), workflow: 'latest' }), JobView);
   db.write(tx => tx.run("UPDATE refinements SET request=json_set(request,'$.upgradeOf',?) WHERE job=?",
     original.id, sibling.id));
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
@@ -1621,80 +1631,84 @@ test('only an explicit upgrade of the same blocked mask replaces its warning acr
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('a missing saved extraction blocks until an explicit upgrade and a prop can also regenerate', async t => {
+void test('a missing saved extraction blocks until an explicit upgrade and a prop can also regenerate', async t => {
   const { flag, get, turn, dir, stranger } = await fixture(t);
   const retry = flag('right');
-  const old = (await retry()).json();
+  const old = bodyOf(await retry(), JobView);
   const matte = await white(40, 80);
   const offline = await turn(matte);
   assert.equal(offline.uploads.length, 0);
-  const blocked = (await get('/refinements/' + old.id)).json();
+  const blocked = bodyOf(await get('/refinements/' + old.id), RefinementBody);
   assert.equal((await get('/refinements/' + old.id, stranger)).statusCode, 404);
-  const issue = (await get('/jobs')).json().chat.entries.find((e: { message: { kind: string } }) => e.message.kind === 'issue');
+  const issue = bodyOf(await get('/jobs'), JobSnapshot).chat.entries.find((e: { message: { kind: string } }) => e.message.kind === 'issue');
+  assert.ok(issue?.message.kind === 'issue');
   assert.deepEqual(blocked.retry, {
     kind: 'retryElement', jobId: issue.jobId, issueId: issue.message.issueId, elementId: 'right',
   });
   assert.equal(blocked.workflow.version, 'unavailable');
   assert.equal(blocked.job.state, 'blocked');
-  assert.match(blocked.warning, /workflow.*latest/);
+  assert.match(blocked.warning!, /workflow.*latest/);
   await backupPoint(dir, memoryStore());
   assert.equal((await flag('left')({ workflow: 'latest', upgradeOf: old.id })).statusCode, 409);
-  const upgrade = (await retry({ workflow: 'latest', upgradeOf: old.id })).json();
-  assert.equal((await get('/refinements/' + old.id)).json().upgradedBy, upgrade.id);
+  const upgrade = bodyOf(await retry({ workflow: 'latest', upgradeOf: old.id }), JobView);
+  assert.equal(bodyOf(await get('/refinements/' + old.id), RefinementBody).upgradedBy, upgrade.id);
   await backupPoint(dir, memoryStore());
   await turn(matte);
-  const updated = (await get('/refinements/' + upgrade.id)).json();
+  const updated = bodyOf(await get('/refinements/' + upgrade.id), RefinementBody);
   assert.deepEqual(updated.workflow, selectLayerWorkflow('extract'));
+  assert.ok(updated.job.result?.kind === 'candidate');
   assert.equal(updated.job.result.elementId, 'right');
-  assert.equal((await get('/refinements/' + old.id)).json().upgradedBy, upgrade.id);
+  assert.equal(bodyOf(await get('/refinements/' + old.id), RefinementBody).upgradedBy, upgrade.id);
   assert.equal((await retry({ workflow: 'latest', upgradeOf: old.id })).statusCode, 409);
-  const other = (await flag('left')({ strategy: 'regenerate' })).json();
+  const other = bodyOf(await flag('left')({ strategy: 'regenerate' }), JobView);
   const png = await designPng(256, 512);
   await turn(png);
-  const result = (await get('/refinements/' + other.id)).json();
+  const result = bodyOf(await get('/refinements/' + other.id), RefinementBody);
   assert.equal(result.operation.kind, 'regenerate');
+  assert.ok(result.job.result?.kind === 'candidate');
   assert.equal(result.job.result.elementId, 'left');
-  assert.equal((await get('/scene')).json().scene.variants.length, 4);
+  assert.equal(bodyOf(await get('/scene'), SceneBody).scene.variants.length, 4);
 });
 
-test('retrying the frame rejects even one blocked opening pixel before publishing a candidate', async t => {
+void test('retrying the frame rejects even one blocked opening pixel before publishing a candidate', async t => {
   const { flag, turn, get, first, post } = await fixture(t);
   const retry = flag('frame');
-  const invalid = (await retry()).json();
+  const invalid = bodyOf(await retry(), JobView);
   const matte = await white(216, 136);
   await turn(matte, undefined, result => {
     const index = 10 * 216 + 10;
     result.rgba[4 * index + 3] = 255;
     result.layer!.variant!.alpha[index] = 255;
   });
-  const blocked = (await get('/jobs/' + invalid.id)).json();
+  const blocked = bodyOf(await get('/jobs/' + invalid.id), JobView);
   assert.equal(blocked.state, 'blocked');
   assert.equal(blocked.result, null);
-  const details = (await get('/refinements/' + invalid.id)).json();
+  const details = bodyOf(await get('/refinements/' + invalid.id), RefinementBody);
   assert.equal(details.blockedReason, 'rejected_output');
   assert.equal(details.canUpgrade, false);
-  assert.doesNotMatch(details.warning, /upgrade|latest/);
-  const valid = (await retry()).json();
+  assert.doesNotMatch(details.warning!, /upgrade|latest/);
+  const valid = bodyOf(await retry(), JobView);
   await turn(matte);
-  const result = (await get('/jobs/' + valid.id)).json().result;
+  const result = bodyOf(await get('/jobs/' + valid.id), CandidateJob).result;
   assert.equal(result.elementId, 'frame');
   const applied = await post('/candidates/apply', { requestId: 'choose', elementId: 'frame',
     variantId: 'frame-1', revisionId: first.revisionId, candidateId: result.variantId });
   assert.equal(applied.statusCode, 201, applied.body);
-  assert.deepEqual(applied.json().scene.grid, first.grid);
-  assert.deepEqual(applied.json().scene.variants.at(-1).pivot, { x: 108, y: 68 });
+  assert.deepEqual(bodyOf(applied, SceneBody).scene.grid, first.grid);
+  assert.deepEqual(bodyOf(applied, SceneBody).scene.variants.at(-1)!.pivot, { x: 108, y: 68 });
 });
 
-test('plate retries preserve the recorded fill and support a new reference-guided background', async t => {
+void test('plate retries preserve the recorded fill and support a new reference-guided background', async t => {
   const { db, artworkRoot, flag, get, first, post } = await fixture(t);
   const retry = flag('plate');
   for (const strategy of ['reconstruct', 'inpaint']) {
     const response = await retry({ strategy });
     assert.equal(response.statusCode, 200, response.body);
-    const job = response.json();
-    const { operation, workflow } = (await get('/refinements/' + job.id)).json();
+    const job = bodyOf(response, JobView);
+    const { operation, workflow } = bodyOf(await get('/refinements/' + job.id), RefinementBody);
     assert.deepEqual(workflow, strategy === 'reconstruct'
       ? { id: 'flux-plate', version: 'v6' } : selectLayerWorkflow('inpaint'));
+    assert.ok(operation.kind === 'inpaint');
     assert.equal(operation.prompt, 'Empty garden');
     assert.deepEqual(operation.regions, [{ x: 6, y: 84, width: 40, height: 80 }]);
     const pivot = { x: 100, y: 50 };
@@ -1705,45 +1719,47 @@ test('plate retries preserve the recorded fill and support a new reference-guide
         const response = await post('/scene/commands', { command: {
           target: 'plate', commandId: randomUUID(), expectedRevision: reviewed.revisionId, edit,
         } });
-        reviewed = BuiltScene.parse(response.json().scene);
+        reviewed = BuiltScene.parse(bodyOf(response, SceneBody).scene);
       }
     }
     const dimensions = operation.dimensions;
     const original = await white(dimensions.width, dimensions.height);
-    await runTurn(db, { async available() { return true; }, async run(input) {
-      return { requestId: input.requestId, workflow, dimensions, rgba: new Uint8Array(4 * dimensions.width * dimensions.height).fill(255),
-        provider: 'fixture', model: 'plate', layer: { operation, processing: 'plate', original, seed: 7, settings: {} } };
+    await runTurn(db, { available() { return Promise.resolve(true); }, run(input) {
+      return promiseOf(() => {
+        return { requestId: input.requestId, workflow, dimensions, rgba: new Uint8Array(4 * dimensions.width * dimensions.height).fill(255),
+          provider: 'fixture', model: 'plate', layer: { operation, processing: 'plate', original, seed: 7, settings: {} } };
+      });
     } }, refinementHandler(db, artworkRoot));
-    const result = (await get('/jobs/' + job.id)).json().result;
+    const result = bodyOf(await get('/jobs/' + job.id), CandidateJob).result;
     assert.equal(result.elementId, 'plate');
-    assert.deepEqual((await get('/scene')).json().scene, reviewed);
+    assert.deepEqual(bodyOf(await get('/scene'), SceneBody).scene, reviewed);
     if (strategy === 'inpaint') {
-      assert.deepEqual((await get('/candidates/' + result.variantId)).json().pivot, pivot);
+      assert.deepEqual(bodyOf(await get('/candidates/' + result.variantId), CandidateBody).pivot, pivot);
       const applied = await post('/candidates/apply', { requestId: 'choose', elementId: 'plate',
         variantId: 'plate-1', revisionId: reviewed.revisionId, candidateId: result.variantId });
       assert.equal(applied.statusCode, 201, applied.body);
       const plate = (s: BuiltScene) => drawScene(s).sprites.find(e => e.elementId === 'plate')!.transform;
-      assert.deepEqual(plate(applied.json().scene), plate(first));
+      assert.deepEqual(plate(bodyOf(applied, SceneBody).scene), plate(first));
       const restored = await post('/scene/restore', { commandId: 'restore', revisionId: reviewed.revisionId,
-        expectedRevision: applied.json().scene.revisionId });
+        expectedRevision: bodyOf(applied, SceneBody).scene.revisionId });
       assert.equal(restored.statusCode, 201, restored.body);
-      const item = (await get('/candidates/' + result.variantId)).json();
+      const item = bodyOf(await get('/candidates/' + result.variantId), CandidateBody);
       assert.deepEqual(item.pivot, pivot);
       const again = await post('/candidates/apply', { requestId: 'again', elementId: 'plate',
         variantId: item.current, revisionId: item.currentRevision, candidateId: result.variantId });
       assert.equal(again.statusCode, 201, again.body);
-      assert.deepEqual(plate(again.json().scene), plate(first));
-      const undo = await post('/scene/commands', { command: { ...again.json().inverse,
-        commandId: 'undo', expectedRevision: again.json().scene.revisionId } });
+      assert.deepEqual(plate(bodyOf(again, SceneBody).scene), plate(first));
+      const undo = await post('/scene/commands', { command: { ...bodyOf(again, SceneBody).inverse,
+        commandId: 'undo', expectedRevision: bodyOf(again, SceneBody).scene.revisionId } });
       const changed = await post('/scene/commands', { command: { commandId: 'adjust', target: 'plate',
         edit: { type: 'SetPivot', variantId: 'plate-1', pivot: { x: 125, y: 40 } },
-        expectedRevision: undo.json().scene.revisionId } });
-      const retained = (await get('/candidates/' + result.variantId)).json();
+        expectedRevision: bodyOf(undo, SceneBody).scene.revisionId } });
+      const retained = bodyOf(await get('/candidates/' + result.variantId), CandidateBody);
       assert.deepEqual(retained.pivot, { x: 125, y: 40 });
       const chosen = await post('/candidates/apply', { requestId: 'after-undo', elementId: 'plate',
         variantId: retained.current, revisionId: retained.currentRevision, candidateId: result.variantId });
       assert.equal(chosen.statusCode, 201, chosen.body);
-      assert.deepEqual(plate(chosen.json().scene), plate(changed.json().scene));
+      assert.deepEqual(plate(bodyOf(chosen, SceneBody).scene), plate(bodyOf(changed, SceneBody).scene));
     }
   }
 });
@@ -1757,24 +1773,26 @@ async function legacyPlate(t: TestContext) {
     expectedRevision: first.revisionId, edit: { type: 'MoveElement', position: pivot } }).scene);
   const adjusted = db.write(tx => editScene(tx, scope, { commandId: 'pivot', target: 'plate',
     expectedRevision: positioned.revisionId, edit: { type: 'SetPivot', variantId, pivot } }));
-  const job = (await flag('plate')()).json();
+  const job = bodyOf(await flag('plate')(), JobView);
   db.write(tx => {
     const old = tx.get("DELETE FROM refinements WHERE job=? RETURNING request,json_remove(spec,'$.prior') AS spec", job.id)!;
     tx.run('INSERT INTO refinements(project,job,request,spec) VALUES(?,?,?,?)',
       scope.projectId, job.id, old.request!, old.spec!);
   });
-  const { operation, workflow } = (await get('/refinements/' + job.id)).json();
+  const { operation, workflow } = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   const { dimensions } = operation;
   const original = await white(dimensions.width, dimensions.height);
-  await runTurn(db, { async available() { return true; }, async run(input) {
-    return { requestId: input.requestId, workflow, dimensions, rgba: new Uint8Array(4 * dimensions.width * dimensions.height).fill(255),
-      provider: 'fixture', model: 'plate', layer: { operation, processing: 'plate', original, seed: 7, settings: {} } };
+  await runTurn(db, { available() { return Promise.resolve(true); }, run(input) {
+    return promiseOf(() => {
+      return { requestId: input.requestId, workflow, dimensions, rgba: new Uint8Array(4 * dimensions.width * dimensions.height).fill(255),
+        provider: 'fixture', model: 'plate', layer: { operation, processing: 'plate', original, seed: 7, settings: {} } };
+    });
   } }, refinementHandler(db, artworkRoot));
-  const candidateId = (await get('/jobs/' + job.id)).json().result.variantId;
+  const candidateId = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
   return { ...context, job, candidateId, variantId, adjusted, pivot };
 }
 
-test('an old plate Apply receipt replays with its original command and strict request identity', async t => {
+void test('an old plate Apply receipt replays with its original command and strict request identity', async t => {
   const { db, scope, post, first, dir, job, candidateId, variantId, adjusted } = await legacyPlate(t);
   const { revisionId } = adjusted.scene;
   const requestId = 'legacy-apply';
@@ -1799,14 +1817,14 @@ test('an old plate Apply receipt replays with its original command and strict re
 
 for (const stage of ['first', 'retained']) {
   for (const action of ['reset', 'undo']) {
-    test(`legacy plate on ${stage} Apply follows the original pivot after ${action}`, async t => {
+    void test(`legacy plate on ${stage} Apply follows the original pivot after ${action}`, async t => {
       const { post, get, dir, first, candidateId, variantId, adjusted, pivot } = await legacyPlate(t);
       let scene = adjusted.scene;
       const send = async (url: string, input: object) => {
         const result = await post(url, input);
         assert.equal(result.statusCode, 201, result.body);
-        scene = BuiltScene.parse(result.json().scene);
-        return result.json().inverse;
+        scene = BuiltScene.parse(bodyOf(result, SceneBody).scene);
+        return bodyOf(result, SceneBody).inverse;
       };
       const command = (input: object) => send('/scene/commands', { command: {
         ...input, commandId: randomUUID(), expectedRevision: scene.revisionId,
@@ -1814,12 +1832,12 @@ for (const stage of ['first', 'retained']) {
       const select = () => send('/candidates/apply', { requestId: randomUUID(), elementId: 'plate',
         candidateId, variantId, revisionId: scene.revisionId });
       const plate = (s: BuiltScene) => drawScene(s).sprites.find(e => e.elementId === 'plate')!.transform;
-      if (stage === 'retained') await command(await select());
+      if (stage === 'retained') await command((await select())!);
       await command(action === 'undo' ? adjusted.inverse! : {
         target: 'plate', edit: { type: 'SetPivot', variantId, pivot: null },
       });
       const before = plate(scene);
-      const review = (await get('/candidates/' + candidateId)).json();
+      const review = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
       assert.deepEqual(review.artwork.variant.pivot, pivot);
       const inverse = await select();
       assert.deepEqual(plate(scene), before);
@@ -1830,8 +1848,8 @@ for (const stage of ['first', 'retained']) {
       const override = action === 'undo' ? { x: 90, y: 75 } : null;
       await command({ target: 'plate', edit: { type: 'SetPivot', variantId: candidateId, pivot: override } });
       const chosen = plate(scene);
-      await command(inverse);
-      assert.deepEqual((await get('/candidates/' + candidateId)).json().pivot, override ?? pivot);
+      await command(inverse!);
+      assert.deepEqual(bodyOf(await get('/candidates/' + candidateId), CandidateBody).pivot, override ?? pivot);
       await select();
       assert.deepEqual(plate(scene), chosen);
       await backupPoint(dir, memoryStore());
@@ -1840,18 +1858,18 @@ for (const stage of ['first', 'retained']) {
 }
 
 for (const mode of ['restore', 'undo', 'changed', 'artist', 'nudge undo', 'reset', 'explicit return']) {
-  test('retained correction maps the reviewed pivot after ' + mode, async t => {
+  void test('retained correction maps the reviewed pivot after ' + mode, async t => {
     const { post, get, first, mask, turn, dir } = await fixture(t);
-    const job = (await post('/refinements', mask)).json();
+    const job = bodyOf(await post('/refinements', mask), JobView);
     await turn(await white(44, 80));
-    const candidateId = (await get('/jobs/' + job.id)).json().result.variantId;
+    const candidateId = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
     const variantId = 'left-1';
     let scene = first;
     const send = async (url: string, input: object) => {
       const result = await post(url, input);
       assert.equal(result.statusCode, 201, result.body);
-      scene = BuiltScene.parse(result.json().scene);
-      return result.json().inverse;
+      scene = BuiltScene.parse(bodyOf(result, SceneBody).scene);
+      return bodyOf(result, SceneBody).inverse;
     };
     const edit = (edit: object) => send('/scene/commands', { command: {
       commandId: randomUUID(), target: 'left', expectedRevision: scene.revisionId, edit,
@@ -1871,13 +1889,13 @@ for (const mode of ['restore', 'undo', 'changed', 'artist', 'nudge undo', 'reset
         const nudge = await edit({ type: 'SetPivot', variantId: candidateId, pivot: { x: 8, y: 35 } });
         if (mode === 'nudge undo') {
           await send('/scene/commands', { command: { ...nudge, commandId: 'undo-pivot', expectedRevision: scene.revisionId } });
-        } else await edit(nudge.edit);
+        } else await edit(nudge!.edit);
       }
       await send('/scene/commands', { command: { ...inverse, commandId: 'undo', expectedRevision: scene.revisionId } });
       await edit({ type: 'SetPivot', variantId, pivot: { x: 11, y: 53 } });
       await edit({ type: 'MoveElement', position: { x: 95, y: 151 } });
     }
-    const item = (await get('/candidates/' + candidateId)).json();
+    const item = bodyOf(await get('/candidates/' + candidateId), CandidateBody);
     const expected = mode === 'artist' ? { x: 9, y: 33 } : mode === 'reset' ? item.artwork.variant.pivot
       : mode === 'restore' || mode === 'explicit return' ? { x: 17, y: 60 } : { x: 15, y: 53 };
     assert.deepEqual(item.pivot, expected);
@@ -1894,11 +1912,11 @@ for (const mode of ['restore', 'undo', 'changed', 'artist', 'nudge undo', 'reset
 }
 
 
-test('missing masks and corrupt sources block immediately with an artwork warning', async t => {
+void test('missing masks and corrupt sources block immediately with an artwork warning', async t => {
   const { db, artworkRoot, mask, post, turn, get, scope } = await fixture(t);
   const fs = await import('node:fs/promises');
   for (const name of ['left-cutout', 'painting']) {
-    const job = (await post('/refinements', { ...mask, requestId: name })).json();
+    const job = bodyOf(await post('/refinements', { ...mask, requestId: name }), JobView);
     const file = db.read(tx => tx.get('SELECT batch,slot FROM artwork_files WHERE project=? AND id=?',
       scope.projectId, name))!;
     const path = join(artworkRoot, String(file.batch), String(file.slot));
@@ -1906,23 +1924,23 @@ test('missing masks and corrupt sources block immediately with an artwork warnin
     else await fs.unlink(path);
     const server = await turn(await white(44, 80));
     assert.equal(server.uploads.length, 0);
-    const details = (await get('/refinements/' + job.id)).json();
+    const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
     assert.equal(details.job.state, 'blocked');
     assert.equal(details.blockedReason, 'invalid_artwork');
-    assert.match(details.warning, /missing or damaged/);
+    assert.match(details.warning!, /missing or damaged/);
   }
 });
 
-test('review at the latest head preserves the parent, effects and manual pivot across repeated corrections', async t => {
+void test('review at the latest head preserves the parent, effects and manual pivot across repeated corrections', async t => {
   const { db, dir, scope, mask, post, get, turn, flag } = await fixture(t, { nested: true });
   const edit = (target: string, edit: Edit) => db.write(tx => {
     const current = BuiltScene.parse(openScene(tx, scope).scene);
     return editScene(tx, scope, { target, edit, commandId: randomUUID(), expectedRevision: current.revisionId }).scene;
   });
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   const matte = await white(44, 80);
   await turn(matte);
-  const id = (await get('/jobs/' + job.id)).json().result.variantId;
+  const id = bodyOf(await get('/jobs/' + job.id), CandidateJob).result.variantId;
   edit('pair', { type: 'MoveElement', position: { x: 14, y: 7 } });
   edit('left-glow', { type: 'AdjustEffect', opacity: .23, tint: '#aaccee' });
   edit('left-shadow', { type: 'MoveElement', position: { x: 4, y: 2 } });
@@ -1932,14 +1950,14 @@ test('review at the latest head preserves the parent, effects and manual pivot a
   edit('left', { type: 'SetLock', lock: 'artwork' });
   edit('left', { type: 'SetLock', lock: null });
   const latest = edit('left', { type: 'SetLock', lock: 'layout' });
-  const review = (await get('/candidates/' + id)).json();
+  const review = bodyOf(await get('/candidates/' + id), CandidateBody);
   assert.deepEqual(review.pivot, { x: 17, y: 60 });
   assert.equal(review.currentRevision, latest.revisionId);
   const select = { requestId: 'one', elementId: 'left', revisionId: latest.revisionId,
     variantId: 'left-1', candidateId: id };
   const response = await post('/candidates/apply', select);
   assert.equal(response.statusCode, 201, response.body);
-  const corrected = BuiltScene.parse(response.json().scene);
+  const corrected = BuiltScene.parse(bodyOf(response, SceneBody).scene);
   assert.deepEqual(corrected.layouts, latest.layouts);
   assert.deepEqual(corrected.hierarchy.roots, latest.hierarchy.roots);
   const prior = corrected.variants.at(-1)!;
@@ -1947,25 +1965,25 @@ test('review at the latest head preserves the parent, effects and manual pivot a
     payload: { ...mask.payload, revisionId: corrected.revisionId, variantId: id } });
   assert.equal(second.statusCode, 201, second.body);
   await turn(matte);
-  const next = (await get('/jobs/' + second.json().id)).json().result.variantId;
+  const next = bodyOf(await get('/jobs/' + bodyOf(second, JobView).id), CandidateJob).result.variantId;
   const chosen = await post('/candidates/apply', { ...select, requestId: 'two',
     revisionId: corrected.revisionId, variantId: id, candidateId: next });
   assert.equal(chosen.statusCode, 201, chosen.body);
-  const after = BuiltScene.parse(chosen.json().scene);
+  const after = BuiltScene.parse(bodyOf(chosen, SceneBody).scene);
   const art = (s: BuiltScene) => drawScene(s).sprites.find(sprite => sprite.elementId === 'left-art')!;
   assert.deepEqual(art(after).transform, art(corrected).transform);
   assert.deepEqual(transformPoint(art(after).transform, { x: 17, y: 60 }),
     transformPoint(art(latest).transform, { x: 13, y: 60 }));
-  const undo = await post('/scene/commands', { command: { ...chosen.json().inverse,
+  const undo = await post('/scene/commands', { command: { ...bodyOf(chosen, SceneBody).inverse,
     commandId: 'undo', expectedRevision: after.revisionId } });
   assert.equal(undo.statusCode, 201);
-  assert.equal(art(undo.json().scene).imageId, id);
+  assert.equal(art(bodyOf(undo, SceneBody).scene).imageId, id);
   const retry = await flag('left', corrected.revisionId)();
   assert.equal(retry.statusCode, 200, retry.body);
   await turn(matte);
-  const repeated = (await get('/jobs/' + retry.json().id)).json();
+  const repeated = bodyOf(await get('/jobs/' + bodyOf(retry, JobView).id), CandidateJob);
   assert.equal(repeated.state, 'completed');
-  const { settings } = (await get('/candidates/' + repeated.result.variantId)).json().artwork;
+  const { settings } = bodyOf(await get('/candidates/' + repeated.result.variantId), CandidateBody).artwork;
   assert.equal(settings.inputVariantId, 'left-1');
   assert.equal(settings.reportedVariantId, id);
   await backupPoint(dir, memoryStore());
@@ -1982,63 +2000,65 @@ test('review at the latest head preserves the parent, effects and manual pivot a
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('losing a source after dispatch blocks the job without crashing the worker', async t => {
+void test('losing a source after dispatch blocks the job without crashing the worker', async t => {
   const { db, artworkRoot, mask, post, turn, get, scope } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   await turn(await white(44, 80), async () => {
     const row = db.read(tx => tx.get('SELECT batch,slot FROM artwork_files WHERE project=? AND id=?',
       scope.projectId, 'painting'))!;
     await (await import('node:fs/promises')).unlink(join(artworkRoot, String(row.batch), String(row.slot)));
   });
-  const details = (await get('/refinements/' + job.id)).json();
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   assert.equal(details.job.state, 'blocked');
   assert.equal(details.blockedReason, 'invalid_artwork');
 });
 
-test('missing dependencies on the latest workflow do not suggest an upgrade', async t => {
+void test('missing dependencies on the latest workflow do not suggest an upgrade', async t => {
   const { mask, post, get, db, artworkRoot } = await fixture(t);
-  const job = (await post('/refinements', mask)).json();
+  const job = bodyOf(await post('/refinements', mask), JobView);
   await runTurn(db, {
-    async available() { return false; },
-    async probe() { return 'missing_dependency'; },
-    async run() { throw new Error('Unexpected dispatch'); },
+    available() { return Promise.resolve(false); },
+    probe() { return Promise.resolve('missing_dependency'); },
+    run() { return promiseOf(() => { throw new Error('Unexpected dispatch'); }); },
   }, refinementHandler(db, artworkRoot));
-  const details = (await get('/refinements/' + job.id)).json();
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
   assert.equal(details.job.state, 'blocked');
   assert.equal(details.blockedReason, 'missing_dependency');
   assert.equal(details.canUpgrade, false);
-  assert.doesNotMatch(details.warning, /upgrade|latest/);
+  assert.doesNotMatch(details.warning!, /upgrade|latest/);
 });
 
-test('retry targets the art seen at submission, using the original report inputs', async t => {
+void test('retry targets the art seen at submission, using the original report inputs', async t => {
   const { db, dir, flag, turn, get, post, target } = await fixture(t);
   const retry = flag('left');
-  const change = (await post('/refinements', { requestId: 'design', payload: {
+  const change = bodyOf(await post('/refinements', { requestId: 'design', payload: {
     kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Blue glass orb' },
-  } })).json();
+  } }), JobView);
   await turn(await designPng());
-  const candidateId = (await get('/jobs/' + change.id)).json().result.variantId;
+  const candidateId = bodyOf(await get('/jobs/' + change.id), CandidateJob).result.variantId;
   const applied = await post('/candidates/apply', { ...target, candidateId, requestId: 'choose' });
   assert.equal(applied.statusCode, 201);
-  const job = (await retry()).json();
+  const job = bodyOf(await retry(), JobView);
   await turn(await white(40, 80));
-  const details = (await get('/refinements/' + job.id)).json();
+  const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
+  assert.ok('region' in details.operation);
   assert.equal(details.operation.region.width, 40);
+  assert.ok(details.job.result?.kind === 'candidate');
   const replacement = details.job.result.variantId;
-  const item = (await get('/candidates/' + replacement)).json();
+  const item = bodyOf(await get('/candidates/' + replacement), CandidateBody);
   assert.equal(item.superseded, false);
   assert.equal(item.variantId, candidateId);
   assert.equal(item.artwork.prompt, 'garden');
   assert.equal(item.artwork.settings.inputVariantId, 'left-1');
-  const legacy = (await retry()).json();
+  const legacy = bodyOf(await retry(), JobView);
   db.write(tx => {
     tx.run("UPDATE refinements SET spec=json_remove(spec,'$.prior') WHERE job=?", legacy.id);
     tx.run('UPDATE worker_jobs SET refinement_version=1900 WHERE id=?', legacy.id);
   });
   await backupPoint(dir, memoryStore());
   await turn(await white(40, 80));
-  const repeated = (await get('/jobs/' + legacy.id)).json().result.variantId;
-  const previous = (await get('/candidates/' + repeated)).json().artwork;
+  const repeated = bodyOf(await get('/jobs/' + legacy.id), CandidateJob).result.variantId;
+  const previous = bodyOf(await get('/candidates/' + repeated), CandidateBody).artwork;
   assert.equal(previous.prompt, 'garden');
   assert.equal(previous.settings.inputVariantId, 'left-1');
   const chosen = await post('/candidates/apply', { requestId: 'accept', elementId: 'left',
@@ -2053,20 +2073,20 @@ const methods = [
 ] as const;
 
 for (const [family, version, processing, model] of methods) {
-  test(family + ' binds before direct color, repeats the reference and survives restore', async t => {
+  void test(family + ' binds before direct color, repeats the reference and survives restore', async t => {
     let seed = 37;
     const { post, get, target, db, dir, artworkRoot, scope, hosted } = await fixture(t, {}, { family, seed: () => seed++ });
     const { projectId } = scope;
     const request = { requestId: 'color', payload: { kind: 'refine', ...target,
       change: { kind: 'prompt', prompt: 'Make this red' } } };
     const submit = () => post('/refinements', request);
-    const job = (await submit()).json();
+    const job = bodyOf(await submit(), JobView);
     const saved = (id: string) => db.read(tx => frozen(tx, projectId, id));
     const spec = saved(job.id);
     assert.deepEqual(spec.workflow, { id: family, version });
     assert.deepEqual(spec.designInput, spec.parent);
     assert.deepEqual(spec.designRun, { model, processing, seed: 37 });
-    assert.equal((await submit()).json().id, job.id);
+    assert.equal(bodyOf(await submit(), JobView).id, job.id);
     const worker = creativeWorker(db, artworkRoot, { localRedesign: true });
     const turn = async (id: string, expectedSeed: number) => {
       const server = await endpoint(t, await designPng(), 'flux1-dev-fp8.safetensors');
@@ -2091,12 +2111,12 @@ for (const [family, version, processing, model] of methods) {
       const result = db.read(tx => getJob(tx, projectId, id))!;
       assert.equal(result.state, 'completed');
       assert.equal((await server.submitted).prompt['6']!.inputs.seed, expectedSeed);
-      const art = db.read(tx => getArtwork(tx, projectId, (result.checkpoint as { candidate: string }).candidate));
+      const art = db.read(tx => getArtwork(tx, projectId, CandidateCheckpoint.parse(result.checkpoint).candidate));
       assert.deepEqual(art.workflow, spec.workflow);
       assert.equal(art.model, model);
       assert.equal(art.settings.processing, processing);
       assert.equal(art.settings.seed, expectedSeed);
-      const visible = (await get('/candidates/' + art.variant.id)).json();
+      const visible = bodyOf(await get('/candidates/' + art.variant.id), CandidateBody);
       assert.equal(visible.artwork.settings.seed, undefined);
       assert.deepEqual(art.settings.operation, spec.operation);
       assert.ok(art.references.includes('left-cutout'));
@@ -2111,7 +2131,7 @@ for (const [family, version, processing, model] of methods) {
       assert.equal((await deny('/refinements', request)).statusCode, 409);
       assert.equal((await deny(path, retry)).statusCode, 409);
     }
-    const repeat = (await post(path, retry)).json();
+    const repeat = bodyOf(await post(path, retry), JobView);
     assert.deepEqual(saved(repeat.id).workflow, spec.workflow);
     assert.deepEqual(saved(repeat.id).designInput, spec.designInput);
     assert.deepEqual(saved(repeat.id).operation, spec.operation);
@@ -2128,10 +2148,10 @@ for (const [family, version, processing, model] of methods) {
   });
 }
 
-test('trial designs never fall back to an unmasked graph or probe an unconfigured worker', async t => {
+void test('trial designs never fall back to an unmasked graph or probe an unconfigured worker', async t => {
   const { db, scope, artworkRoot, post, target } = await fixture(t, {}, { family: 'flux-control', seed: () => 42 });
   const payload = { kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Add stripes' } };
-  const job = (await post('/refinements', { requestId: 'test', payload })).json();
+  const job = bodyOf(await post('/refinements', { requestId: 'test', payload }), JobView);
   const spec = db.read(tx => frozen(tx, scope.projectId, job.id));
   for (const id of ['flux-control', 'flux-kontext']) {
     const unregistered = { ...spec, workflow: { id, version: 'v1' }, parent: { ...spec.parent, maskId: undefined } };
@@ -2139,13 +2159,13 @@ test('trial designs never fall back to an unmasked graph or probe an unconfigure
   }
   const worker = creativeWorker(db, artworkRoot);
   let traffic = 0;
-  await runTurn(db, { async available() { traffic++; return true; }, async run() { traffic++; throw new Error(); } },
+  await runTurn(db, { available() { return promiseOf(() => { traffic++; return true; }); }, run() { return promiseOf(() => { traffic++; throw new Error(); }); } },
     worker.handler);
   assert.equal(traffic, 0);
   assert.equal(db.read(tx => getJob(tx, scope.projectId, job.id))?.blockedReason, 'unknown_workflow');
 });
 
-test('hosted API rejects client routing fields and worker rejects a substituted v4 model', async t => {
+void test('hosted API rejects client routing fields and worker rejects a substituted v4 model', async t => {
   const { db, scope, post, target, turn } = await fixture(t);
   const request = { requestId: 'model', payload: { kind: 'refine', ...target,
     change: { kind: 'prompt', prompt: 'Add stripes' } } };
@@ -2153,21 +2173,21 @@ test('hosted API rejects client routing fields and worker rejects a substituted 
     { workflow: { id: 'flux-kontext', version: 'v1' } }]) {
     assert.equal((await post('/refinements', { ...request, ...field })).statusCode, 400);
   }
-  const success = (await post('/refinements', { ...request, requestId: 'ordinary' })).json();
+  const success = bodyOf(await post('/refinements', { ...request, requestId: 'ordinary' }), JobView);
   await turn(await designPng());
   assert.equal(db.read(tx => getJob(tx, scope.projectId, success.id))?.state, 'completed');
-  const job = (await post('/refinements', request)).json();
+  const job = bodyOf(await post('/refinements', request), JobView);
   await turn(await designPng(), undefined, result => { result.model = 'unexpected'; });
   assert.equal(db.read(tx => getJob(tx, scope.projectId, job.id))?.blockedReason, 'rejected_output');
 });
 
 for (const family of ['flux-control', 'flux-kontext'] as const) {
-  test(family + ' denies hosted retry and upgrade and requires explicit same-family upgrade locally', async t => {
+  void test(family + ' denies hosted retry and upgrade and requires explicit same-family upgrade locally', async t => {
     const local: LocalDesign = { family, seed: () => 97 };
     const { db, artworkRoot, scope, target, post, get, hosted, dir } = await fixture(t, {}, local);
     const { projectId } = scope;
     const payload = { kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Make this red' } };
-    const job = (await post('/refinements', { requestId: 'old', payload })).json();
+    const job = bodyOf(await post('/refinements', { requestId: 'old', payload }), JobView);
     const saved = (id: string) => db.read(tx => frozen(tx, projectId, id));
     const spec = saved(job.id);
     const deny = await hosted();
@@ -2197,7 +2217,7 @@ for (const family of ['flux-control', 'flux-kontext'] as const) {
       // Simulate requeue outside the API after restore. The worker still has its own boundary.
       restored.write(tx => controlJob(tx, projectId, job.id, { kind: 'resume' }));
       const worker = creativeWorker(restored, join(destination, 'art'));
-      const probe = async () => { throw new Error('Probe should never run'); };
+      const probe = () => { return promiseOf(() => { throw new Error('Probe should never run'); }); };
       await runTurn(restored, { probe, available: probe, run: probe }, worker.handler);
       assert.equal(restored.read(tx => getJob(tx, projectId, job.id))?.blockedReason, 'unknown_workflow');
     } finally { restored.close(); }
@@ -2205,7 +2225,7 @@ for (const family of ['flux-control', 'flux-kontext'] as const) {
     db.write(tx => tx.run("UPDATE refinements SET spec=json_set(spec,'$.workflow.version','retired') WHERE job=?", job.id));
     const worker = creativeWorker(db, artworkRoot, { localRedesign: true });
     await runTurn(db, undefined, worker.handler);
-    const details = (await get('/refinements/' + job.id)).json();
+    const details = bodyOf(await get('/refinements/' + job.id), RefinementBody);
     assert.equal(details.blockedReason, 'unknown_workflow');
     assert.equal(details.canUpgrade, true);
     local.family = 'flux-variant';
@@ -2213,21 +2233,21 @@ for (const family of ['flux-control', 'flux-kontext'] as const) {
     assert.equal((await post('/refinements', upgrade)).statusCode, 409);
     const explicit = { ...upgrade, workflow: 'latest' };
     assert.equal((await deny('/refinements', explicit)).statusCode, 409);
-    const replacement = (await post('/refinements', explicit)).json();
+    const replacement = bodyOf(await post('/refinements', explicit), JobView);
     assert.deepEqual(saved(replacement.id), spec);
   });
 }
 
-test('changed reference or processing blocks before dispatch, including a cross-family substitution', async t => {
+void test('changed reference or processing blocks before dispatch, including a cross-family substitution', async t => {
   const { db, scope, artworkRoot, post, target } = await fixture(t, {}, { family: 'flux-control', seed: () => 42 });
   const worker = creativeWorker(db, artworkRoot, { localRedesign: true });
   for (const [key, value] of [['designInput.maskId', 'right-cutout'], ['workflow.id', 'flux-kontext'],
     ['designRun.processing', 'design-v2'], ['designRun.model', 'other'], ['operation.prompt', 'other']]) {
     const payload = { kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Add stripes' } };
-    const job = (await post('/refinements', { requestId: randomUUID(), payload })).json();
+    const job = bodyOf(await post('/refinements', { requestId: randomUUID(), payload }), JobView);
     db.write(tx => tx.run('UPDATE refinements SET spec=json_set(spec,?,?) WHERE job=?', '$.' + key, value!, job.id));
     let traffic = 0;
-    const probe = async () => { traffic++; throw new Error('Unexpected traffic'); };
+    const probe = () => { return promiseOf(() => { traffic++; throw new Error('Unexpected traffic'); }); };
     await runTurn(db, { probe, available: probe, run: probe }, worker.handler);
     assert.equal(traffic, 0, key);
     assert.equal(db.read(tx => getJob(tx, scope.projectId, job.id))?.blockedReason, 'invalid_artwork');
@@ -2238,23 +2258,23 @@ async function queuedDesignRepeat(t: TestContext, family: LocalDesign['family'])
   const f = await fixture(t, {}, { family, seed: () => 71 });
   const { db, target, scope: { projectId }, post, artworkRoot } = f;
   const payload = { kind: 'refine', ...target, change: { kind: 'prompt', prompt: 'Make this red' } };
-  const original = (await post('/refinements', { requestId: 'source', payload })).json();
+  const original = bodyOf(await post('/refinements', { requestId: 'source', payload }), JobView);
   const worker = creativeWorker(db, artworkRoot, { localRedesign: true });
   const render = async (job: string) => {
     const server = await endpoint(t, await designPng(), 'flux1-dev-fp8.safetensors');
     assert.ok(await runTurn(db, worker.provider(server.origin), worker.handler));
     const result = db.read(tx => getJob(tx, projectId, job))!;
     assert.equal(result.state, 'completed');
-    return db.read(tx => getArtwork(tx, projectId, (result.checkpoint as { candidate: string }).candidate));
+    return db.read(tx => getArtwork(tx, projectId, CandidateCheckpoint.parse(result.checkpoint).candidate));
   };
   const art = await render(original.id);
   const issueId = db.write(tx => reportIssue(tx, projectId, original.id, { elementId: 'left', text: 'Check detail' }));
   const path = '/jobs/' + original.id + '/control';
   const action = { kind: 'retryElement', elementId: 'left', issueId };
-  const repeat = (await post(path, { ...action, requestId: 'repeat' })).json();
+  const repeat = bodyOf(await post(path, { ...action, requestId: 'repeat' }), JobView);
   const blockedTurn = async (reason: string) => {
     let calls = 0;
-    const probe = async () => { calls++; throw new Error('Unexpected traffic'); };
+    const probe = () => { return promiseOf(() => { calls++; throw new Error('Unexpected traffic'); }); };
     assert.ok(await runTurn(db, { probe, available: probe, run: probe }, worker.handler));
     assert.equal(calls, 0);
     const job = db.read(tx => getJob(tx, projectId, repeat.id))!;
@@ -2265,7 +2285,7 @@ async function queuedDesignRepeat(t: TestContext, family: LocalDesign['family'])
 }
 
 for (const family of ['flux-control', 'flux-kontext'] as const) {
-  test(family + ' explicitly upgrades a retired trial issue repeat only with intact evidence', async t => {
+  void test(family + ' explicitly upgrades a retired trial issue repeat only with intact evidence', async t => {
     const { art, db, original, repeat, get, post, path, action, render, blockedTurn, scope, hosted } =
       await queuedDesignRepeat(t, family);
     const saved = (id: string) => db.read(tx => frozen(tx, scope.projectId, id));
@@ -2279,16 +2299,16 @@ for (const family of ['flux-control', 'flux-kontext'] as const) {
       JSON.stringify(record), art.variant.id));
     store(retired);
     await blockedTurn('unknown_workflow');
-    const details = async () => (await get('/refinements/' + repeat.id)).json();
+    const details = async () => bodyOf(await get('/refinements/' + repeat.id), RefinementBody);
     const latest = { ...action, requestId: 'upgrade', workflow: 'latest', upgradeOf: repeat.id };
     assert.equal((await details()).canUpgrade, true);
     assert.equal((await post(path, { ...action, requestId: 'implicit' })).statusCode, 404);
     const attempt = await post(path, { ...latest, requestId: 'first-upgrade' });
     assert.equal(attempt.statusCode, 200);
-    db.write(tx => controlJob(tx, scope.projectId, attempt.json().id, { kind: 'cancel' }));
+    db.write(tx => controlJob(tx, scope.projectId, bodyOf(attempt, JobView).id, { kind: 'cancel' }));
     const deny = await hosted();
     assert.equal((await deny(path, latest)).statusCode, 409);
-    const settings = retired.settings.settings as Record<string, string>;
+    const settings = z.record(z.string(), z.json()).parse(retired.settings.settings);
     for (const change of [{ model: 'other' }, { prompt: 'other' },
       { references: art.references.filter(id => id !== 'left-cutout') },
       ...[{ seed: 0 }, { processing: 'design-v2' }, { originalId: 'other' }, { designVariantId: 'left-2' }, { inputVariantId: 'left-2' },
@@ -2309,23 +2329,23 @@ for (const family of ['flux-control', 'flux-kontext'] as const) {
       JSON.stringify({ ...old, workflow: retired.workflow }), original.id));
     const upgraded = await post(path, latest);
     assert.equal(upgraded.statusCode, 200);
-    const next = saved(upgraded.json().id);
+    const next = saved(bodyOf(upgraded, JobView).id);
     assert.deepEqual(next.workflow, old.workflow);
     assert.deepEqual(next.designInput, old.designInput);
     assert.deepEqual(next.operation, old.operation);
     assert.equal((await details()).canUpgrade, false);
-    assert.equal((await render(upgraded.json().id)).settings.designVariantId, old.parent.id);
+    assert.equal((await render(bodyOf(upgraded, JobView).id)).settings.designVariantId, old.parent.id);
   });
 }
 
-test('a frozen issue with an incompatible source workflow blocks without probing', async t => {
+void test('a frozen issue with an incompatible source workflow blocks without probing', async t => {
   const { db, art, blockedTurn } = await queuedDesignRepeat(t, 'flux-variant');
   db.write(tx => tx.run("UPDATE artwork_variants SET record=json_set(record,'$.workflow.id','biref-cut') WHERE id=?",
     art.variant.id));
   await blockedTurn('invalid_artwork');
 });
 
-test('an unregistered harness v4 workflow blocks as unknown before probing', async t => {
+void test('an unregistered harness v4 workflow blocks as unknown before probing', async t => {
   const { db, repeat, blockedTurn } = await queuedDesignRepeat(t, 'flux-variant');
   db.write(tx => tx.run("UPDATE refinements SET spec=json_set(spec,'$.workflow.version','retired') WHERE job=?", repeat.id));
   await blockedTurn('unknown_workflow');
@@ -2338,20 +2358,20 @@ async function comparisonFixture(t: TestContext, localComparison = true, unmaske
   return { ...f, action, submit };
 }
 
-test('comparison commits once, replays after edits and validates only new actions against live selection', async t => {
+void test('comparison commits once, replays after edits and validates only new actions against live selection', async t => {
   const { db, get, post, scope, action, submit, stranger, hosted } = await comparisonFixture(t);
   assert.equal((await post('/comparisons', action, stranger)).statusCode, 404);
-  const readiness = (await get('/comparisons')).json();
+  const readiness = bodyOf(await get('/comparisons'), ComparisonReadiness);
   assert.equal(readiness.enabled, true);
   assert.match(readiness.limit, /figures.*structural/i);
-  assert.ok(readiness.eligible.some((item: typeof action) => item.variantId === 'left-1'));
+  assert.ok(readiness.eligible.some(item => item.variantId === 'left-1'));
   for (const fields of [{ intent: undefined }, { intent: 'structure' }, { seed: 1 }, { family: 'flux-control' },
     { model: 'other' }, { workflow: 'latest' }, { prompt: ' ' }]) {
     assert.equal((await submit(fields)).statusCode, 400);
   }
   assert.equal((await submit({ variantId: 'left-2' })).statusCode, 404);
   assert.equal((await submit({ elementId: 'frame', variantId: 'frame-1' })).statusCode, 404);
-  const before = (await get('/jobs')).json();
+  const before = bodyOf(await get('/jobs'), JobSnapshot);
   db.write(tx => tx.run(`CREATE TRIGGER fail_second BEFORE INSERT ON worker_jobs
     WHEN (SELECT count(*) FROM worker_jobs)=1 BEGIN SELECT RAISE(ABORT,'second enqueue'); END`));
   assert.equal((await submit()).statusCode, 500);
@@ -2360,32 +2380,33 @@ test('comparison commits once, replays after edits and validates only new action
   assert.equal(db.read(tx => tx.all('SELECT * FROM refinements')).length, 0);
   const [a, b] = await Promise.all([submit(), submit()]);
   assert.equal(a.statusCode, 201);
-  const receipt = a.json();
+  const receipt = bodyOf(a, ComparisonReceipt);
   assert.deepEqual(receipt, b.json());
   assert.deepEqual(receipt.request, action);
   const [first, second] = receipt.members;
+  assert.ok(second);
   assert.notEqual(first.jobId, second.jobId);
   assert.notEqual(first.requestId, second.requestId);
   assert.deepEqual([first.workflow, second.workflow], [{ id: 'flux-control', version: 'v1' },
     { id: 'flux-kontext', version: 'v1' }]);
-  const snapshot = (await get('/jobs')).json();
+  const snapshot = bodyOf(await get('/jobs'), JobSnapshot);
   assert.deepEqual(snapshot.comparisons, [receipt]);
   assert.ok(JobSnapshot.safeParse(snapshot).success);
   assert.ok(!JobSnapshot.safeParse({ ...snapshot, comparisons: [] }).success);
   assert.ok(!JobSnapshot.safeParse({ ...snapshot, jobs: snapshot.jobs.slice(1) }).success);
   const broken = structuredClone(snapshot);
-  broken.chat.entries[0].comparisonId = 'misdirected';
+  broken.chat.entries[0]!.comparisonId = 'misdirected';
   assert.ok(!JobSnapshot.safeParse(broken).success);
   assert.equal(snapshot.jobs.length, 2);
   assert.equal(snapshot.chat.entries.length, 2);
   const specs = [first, second].map(({ jobId }, i) => {
-    assert.equal(snapshot.jobs[i].comparisonId, 'surface');
-    assert.equal(snapshot.chat.entries[i].comparisonId, 'surface');
-    assert.equal(snapshot.chat.entries[i].jobId, jobId);
+    assert.equal(snapshot.jobs[i]!.comparisonId, 'surface');
+    assert.equal(snapshot.chat.entries[i]!.comparisonId, 'surface');
+    assert.equal(snapshot.chat.entries[i]!.jobId, jobId);
     const spec = db.read(tx => frozen(tx, scope.projectId, jobId));
     assert.deepEqual(spec.designInput, spec.parent);
     assert.equal(spec.designInput?.maskId, 'left-cutout');
-    assert.deepEqual(spec.workflow, receipt.members[i].workflow);
+    assert.deepEqual(spec.workflow, receipt.members[i]!.workflow);
     return spec;
   });
   assert.deepEqual(specs[0]!.parent, specs[1]!.parent);
@@ -2398,13 +2419,13 @@ test('comparison commits once, replays after edits and validates only new action
   assert.equal((await submit({ prompt: 'Different' })).statusCode, 409);
   assert.equal((await submit({ actionId: 'new' })).statusCode, 409);
   assert.equal((await (await hosted())('/comparisons', action)).statusCode, 409);
-  assert.equal((await get('/jobs')).json().jobs.length, 2);
+  assert.equal(bodyOf(await get('/jobs'), JobSnapshot).jobs.length, 2);
 });
 
-test('comparison requires independent API and worker opt-ins including after restore', async t => {
+void test('comparison requires independent API and worker opt-ins including after restore', async t => {
   const { post, get, hosted, db, artworkRoot, scope, submit, action, dir } = await comparisonFixture(t);
   const { projectId } = scope;
-  const [control, kontext] = (await submit()).json().members;
+  const [control, kontext] = bodyOf(await submit(), ComparisonReceipt).members;
   const deny = await hosted();
   const path = '/jobs/' + control.jobId + '/control';
   await post(path, { kind: 'pause' });
@@ -2418,7 +2439,7 @@ test('comparison requires independent API and worker opt-ins including after res
   await restorePoint(point, destination, store);
   const restored = openDatabase(join(destination, 'scenaria.sqlite'));
   let traffic = 0;
-  const probe = async (): Promise<never> => { traffic++; throw new Error('unexpected traffic'); };
+  const probe = (): Promise<never> => { return promiseOf(() => { traffic++; throw new Error('unexpected traffic'); }); };
   try {
     restored.write(tx => controlJob(tx, projectId, control.jobId, { kind: 'resume' }));
     const worker = creativeWorker(restored, join(destination, 'art'), { localRedesign: true });
@@ -2427,17 +2448,19 @@ test('comparison requires independent API and worker opt-ins including after res
   } finally { restored.close(); }
   await runTurn(db, { probe, available: probe, run: probe }, creativeWorker(db, artworkRoot).handler);
   assert.equal(traffic, 0);
-  assert.equal((await get('/jobs/' + kontext.jobId)).json().state, 'blocked');
-  assert.equal((await get('/refinements/' + kontext.jobId)).json().canUpgrade, false);
+  assert.ok(kontext);
+  assert.equal(bodyOf(await get('/jobs/' + kontext.jobId), JobView).state, 'blocked');
+  assert.equal(bodyOf(await get('/refinements/' + kontext.jobId), RefinementBody).canUpgrade, false);
   assert.equal((await post('/refinements', { requestId: 'upgrade', upgradeOf: kontext.jobId, workflow: 'latest',
     payload: { kind: 'refine', ...actionTarget(action), change: { kind: 'prompt', prompt: action.prompt } } })).statusCode, 409);
   await assert.rejects(createApi({ db, artworkRoot, key: randomBytes(32), origin: 'https://hosted.example',
     localComparison: true }), /local API/);
 });
 
-test('comparison owners can stop running work and dismiss interruptions without dispatch permission', async t => {
+void test('comparison owners can stop running work and dismiss interruptions without dispatch permission', async t => {
   const { db, artworkRoot, submit, hosted, post, stranger, dir } = await comparisonFixture(t);
-  const [a, b] = (await submit()).json().members;
+  const [a, b] = bodyOf(await submit(), ComparisonReceipt).members;
+  assert.ok(b);
   const withoutTrial = await hosted();
   const path = (job: string) => '/jobs/' + job + '/control';
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
@@ -2448,8 +2471,8 @@ test('comparison owners can stop running work and dismiss interruptions without 
   assert.equal((await post(path(a.jobId), { kind: 'pause' }, stranger)).statusCode, 404);
   const pause = await withoutTrial(path(a.jobId), { kind: 'pause' });
   assert.equal(pause.statusCode, 200);
-  assert.equal(pause.json().pauseRequested, true);
-  assert.equal((await withoutTrial(path(b.jobId), { kind: 'cancel' })).json().state, 'cancelled');
+  assert.equal(bodyOf(pause, JobView).pauseRequested, true);
+  assert.equal(bodyOf(await withoutTrial(path(b.jobId), { kind: 'cancel' }), JobView).state, 'cancelled');
   assert.equal((await withoutTrial(path(a.jobId), { kind: 'resume' })).statusCode, 409);
   assert.equal(db.write(tx => settle(tx, running, { kind: 'yield' }, worker.handler, Date.now()))?.state, 'paused');
   assert.equal((await withoutTrial(path(a.jobId), { kind: 'resume' })).statusCode, 409);
@@ -2462,16 +2485,16 @@ test('comparison owners can stop running work and dismiss interruptions without 
   assert.equal((await withoutTrial(path(a.jobId), retry)).statusCode, 409);
   assert.equal((await withoutTrial(path(a.jobId), { kind: 'dismiss', attempt: 2 })).statusCode, 409);
   const dismissed = await withoutTrial(path(a.jobId), { kind: 'dismiss', attempt: 1 });
-  assert.equal(dismissed.json().state, 'cancelled');
+  assert.equal(bodyOf(dismissed, JobView).state, 'cancelled');
   assert.equal((await withoutTrial(path(a.jobId), { kind: 'pause' })).statusCode, 409);
   let calls = 0;
-  const unexpected = async (): Promise<never> => { calls++; throw new Error('unexpected provider traffic'); };
+  const unexpected = (): Promise<never> => { return promiseOf(() => { calls++; throw new Error('unexpected provider traffic'); }); };
   assert.equal(await runTurn(db, { probe: unexpected, available: unexpected, run: unexpected }, worker.handler), false);
   assert.equal(calls, 0);
   await backupPoint(dir, memoryStore());
 });
 
-test('comparison worker rejects simultaneous single-family and paired modes', async t => {
+void test('comparison worker rejects simultaneous single-family and paired modes', async t => {
   const { db, artworkRoot } = await comparisonFixture(t);
   assert.throws(() => creativeWorker(db, artworkRoot, { localRedesign: true, localComparison: true }),
     /only one local design mode/);
@@ -2481,10 +2504,11 @@ function actionTarget({ revisionId, elementId, variantId }: { revisionId: string
   return { revisionId, elementId, variantId };
 }
 
-test('comparison keeps receipt order when both succeed with Kontext first', async t => {
+void test('comparison keeps receipt order when both succeed with Kontext first', async t => {
   const { db, artworkRoot, submit, post, get, hosted, target, dir } = await comparisonFixture(t);
-  const receipt = (await submit()).json();
+  const receipt = bodyOf(await submit(), ComparisonReceipt);
   const [control, kontext] = receipt.members;
+  assert.ok(kontext);
   const path = '/jobs/' + control.jobId + '/control';
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
   const server = await redesignProvider(true);
@@ -2492,14 +2516,14 @@ test('comparison keeps receipt order when both succeed with Kontext first', asyn
   const turn = () => runTurn(db, worker.provider(server.origin), worker.handler);
   assert.equal((await post(path, { kind: 'pause' })).statusCode, 200);
   await turn();
-  const first = (await get('/jobs/' + kontext.jobId)).json();
+  const first = bodyOf(await get('/jobs/' + kontext.jobId), CandidateJob);
   assert.equal(first.state, 'completed');
   assert.equal((await (await hosted())('/candidates/apply', {
     ...target, requestId: 'denied', candidateId: first.result.variantId,
   })).statusCode, 409);
   assert.equal((await post(path, { kind: 'resume' })).statusCode, 200);
   await turn();
-  const snapshot = JobSnapshot.parse((await get('/jobs')).json());
+  const snapshot = JobSnapshot.parse(bodyOf(await get('/jobs'), JobSnapshot));
   assert.deepEqual(snapshot.comparisons, [receipt]);
   assert.deepEqual(snapshot.jobs.map(j => j.id), [control.jobId, kontext.jobId]);
   assert.deepEqual(snapshot.jobs.map(j => j.state), ['completed', 'completed']);
@@ -2509,11 +2533,12 @@ test('comparison keeps receipt order when both succeed with Kontext first', asyn
   await backupPoint(dir, memoryStore());
 });
 
-test('comparison publishes Kontext first, retains a tight result and never retries it as an issue', async t => {
+void test('comparison publishes Kontext first, retains a tight result and never retries it as an issue', async t => {
   const { db, dir, scope, artworkRoot, submit, get, post, action } = await comparisonFixture(t);
   const { projectId } = scope;
-  const receipt = (await submit()).json();
+  const receipt = bodyOf(await submit(), ComparisonReceipt);
   const [control, kontext] = receipt.members;
+  assert.ok(kontext);
   const path = (id: string) => '/jobs/' + id + '/control';
   await post(path(control.jobId), { kind: 'pause' });
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
@@ -2526,13 +2551,14 @@ test('comparison publishes Kontext first, retains a tight result and never retri
   } });
   assert.equal(read(kontext.jobId).state, 'completed');
   assert.equal((await server.submitted).prompt['6']!.inputs.seed, seed);
-  const result = (await get('/jobs/' + kontext.jobId)).json().result;
+  const result = bodyOf(await get('/jobs/' + kontext.jobId), CandidateJob).result;
   const art = db.read(tx => getArtwork(tx, projectId, result.variantId));
   assert.equal(art.settings.seed, seed);
   assert.deepEqual(art.workflow, kontext.workflow);
   const issue = db.read(tx => tx.get('SELECT issue FROM project_chat WHERE issue IS NOT NULL'))!;
   assert.ok(issue.issue);
-  const warning = (await get('/jobs')).json().chat.entries.at(-1);
+  const warning = bodyOf(await get('/jobs'), JobSnapshot).chat.entries.at(-1);
+  assert.ok(warning);
   assert.equal(warning.message.kind, 'comparisonIssue');
   assert.equal(warning.message.issueId, issue.issue);
   assert.equal(warning.comparisonId, action.actionId);
@@ -2542,75 +2568,78 @@ test('comparison publishes Kontext first, retains a tight result and never retri
   await runTurn(db, undefined, worker.handler);
   assert.equal(read(control.jobId).state, 'waiting');
   const attempts: number[] = [];
-  const provider: ImageOperations = { available: async () => true, async run(input) {
-    attempts.push(input.seed!);
-    throw { kind: 'failed' };
+  const provider: ImageOperations = { available: () => Promise.resolve(true), run(input) {
+    return promiseOf(() => {
+      attempts.push(input.seed!);
+      throw new ProviderError('failed', 'Rendering failed');
+    });
   } };
   for (let i = 0; i < 3; i++) await runTurn(db, provider, worker.handler, { now: () => Date.now() + 5000 });
   assert.deepEqual(attempts, [seed, seed, seed]);
   assert.equal(read(control.jobId).state, 'failed');
   assert.deepEqual((await submit()).json(), receipt);
   assert.equal(await runTurn(db, provider, worker.handler), false);
-  const other = (await submit({ actionId: 'new' })).json();
+  const other = bodyOf(await submit({ actionId: 'new' }), ComparisonReceipt);
   assert.notEqual(other.members[0].jobId, control.jobId);
   assert.notEqual(db.read(tx => frozen(tx, projectId, other.members[0].jobId)).designRun!.seed, seed);
   const applied = await post('/candidates/apply', { requestId: 'keep', ...actionTarget(action), candidateId: result.variantId });
   assert.equal(applied.statusCode, 201, applied.body);
   assert.deepEqual((await submit()).json(), receipt);
-  assert.equal((await submit({ actionId: 'stale', revisionId: applied.json().scene.revisionId })).statusCode, 404);
+  assert.equal((await submit({ actionId: 'stale', revisionId: bodyOf(applied, SceneBody).scene.revisionId })).statusCode, 404);
   await backupPoint(dir, memoryStore());
   db.write(tx => tx.run("UPDATE artwork_variants SET record=json_set(record,'$.settings.seed',?) WHERE id=?",
     seed + 1, result.variantId));
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
 });
 
-test('comparison rejects a lost group before dispatch and during recovery', async t => {
+void test('comparison rejects a lost group before dispatch and during recovery', async t => {
   const { db, dir, scope, artworkRoot, submit } = await comparisonFixture(t);
-  const [first] = (await submit()).json().members;
+  const [first] = bodyOf(await submit(), ComparisonReceipt).members;
   db.write(tx => tx.run('DELETE FROM comparison_groups'));
   assert.equal((await submit()).statusCode, 409);
   await assert.rejects(backupPoint(dir, memoryStore()), /refinement/i);
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
   let calls = 0;
-  const probe = async (): Promise<never> => { calls++; throw new Error('unexpected traffic'); };
+  const probe = (): Promise<never> => { return promiseOf(() => { calls++; throw new Error('unexpected traffic'); }); };
   await runTurn(db, { probe, available: probe, run: probe }, worker.handler);
   assert.equal(calls, 0);
   assert.equal(db.read(tx => getJob(tx, scope.projectId, first.jobId))?.blockedReason, 'invalid_artwork');
 });
 
 for (const mode of [{ localComparison: true }, { localControl: true }, {}]) {
-  test('trial ' + JSON.stringify(mode) + ' preserves ordinary v4 and offline direct color', async t => {
+  void test('trial ' + JSON.stringify(mode) + ' preserves ordinary v4 and offline direct color', async t => {
     const { target, get, post, db, scope, artworkRoot } = await fixture(t, mode);
     if (!mode.localComparison && !mode.localControl) {
       assert.equal((await post('/comparisons', {})).statusCode, 409);
-      assert.equal((await get('/comparisons')).json().enabled, false);
+      assert.equal(bodyOf(await get('/comparisons'), ComparisonReadiness).enabled, false);
     }
     const worker = creativeWorker(db, artworkRoot, mode);
     for (const [prompt, id, version] of [['Make this red', 'guided-color', 'v1'], ['Hammered bronze', 'flux-variant', 'v4']]) {
-      const job = (await post('/refinements', { requestId: randomUUID(), payload: {
+      const job = bodyOf(await post('/refinements', { requestId: randomUUID(), payload: {
         kind: 'refine', ...target, change: { kind: 'prompt', prompt },
-      } })).json();
+      } }), JobView);
       const spec = db.read(tx => frozen(tx, scope.projectId, job.id));
       assert.deepEqual(spec.workflow, { id, version });
       assert.equal(spec.designRun, undefined);
       await runTurn(db, undefined, worker.handler);
-      assert.equal((await get('/jobs/' + job.id)).json().state, id === 'guided-color' ? 'completed' : 'waiting');
+      assert.equal(bodyOf(await get('/jobs/' + job.id), JobView).state, id === 'guided-color' ? 'completed' : 'waiting');
     }
   });
 }
 
-test('comparison excludes unmasked props and refuses browser opt-in', async t => {
+void test('comparison excludes unmasked props and refuses browser opt-in', async t => {
   const { submit, get } = await comparisonFixture(t, true, true);
   assert.equal((await submit()).statusCode, 404);
   assert.equal((await submit({ localComparison: true })).statusCode, 400);
-  assert.equal((await get('/comparisons')).json().eligible.some((e: { elementId: string }) => e.elementId === 'left'), false);
-  assert.equal((await get('/jobs')).json().jobs.length, 0);
+  assert.equal(bodyOf(await get('/comparisons'), ComparisonReadiness).eligible.some((e: { elementId: string }) => e.elementId === 'left'), false);
+  assert.equal(bodyOf(await get('/jobs'), JobSnapshot).jobs.length, 0);
 });
 
-test('comparison validates backlinks, receipts and both inputs at restore and dispatch', async t => {
+void test('comparison validates backlinks, receipts and both inputs at restore and dispatch', async t => {
   const { submit, db, dir, scope, artworkRoot } = await comparisonFixture(t);
   const { projectId } = scope;
-  const [a, b] = (await submit()).json().members;
+  const [a, b] = bodyOf(await submit(), ComparisonReceipt).members;
+  assert.ok(b);
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
   const job = db.read(tx => getJob(tx, projectId, a.jobId))!;
   const rows = db.read(tx => ({
@@ -2655,21 +2684,22 @@ test('comparison validates backlinks, receipts and both inputs at restore and di
   assert.equal(db.read(tx => tx.all('SELECT * FROM job_results')).length, 0);
 });
 
-test('comparison resumes acknowledged interruptions independently and groups paged openings by action', async t => {
+void test('comparison resumes acknowledged interruptions independently and groups paged openings by action', async t => {
   const { submit, post, get, db, scope, artworkRoot, dir } = await comparisonFixture(t);
-  const [a, b] = (await submit()).json().members;
+  const [a, b] = bodyOf(await submit(), ComparisonReceipt).members;
+  assert.ok(b);
   await submit({ actionId: 'same-text' });
   const pages = [];
   let before = '';
   do {
-    const page = (await get('/chat?limit=1' + before)).json();
+    const page = bodyOf(await get('/chat?limit=1' + before), ChatPage);
     pages.unshift(...page.entries);
     before = page.before ? '&before=' + page.before : '';
   } while (before);
   assert.equal(pages.length, 4);
   assert.deepEqual(groupComparisonPrompts(pages).map(entry => entry.comparisonId), ['surface', 'same-text']);
   const worker = creativeWorker(db, artworkRoot, { localComparison: true });
-  const interrupt: ImageOperations = { available: async () => true, run: async () => { throw new Error('lost'); } };
+  const interrupt: ImageOperations = { available: () => Promise.resolve(true), run: () => { return promiseOf(() => { throw new Error('lost'); }); } };
   for (const member of [a, b]) {
     await runTurn(db, interrupt, worker.handler);
     assert.equal(db.read(tx => getJob(tx, scope.projectId, member.jobId))?.state, 'interrupted');
@@ -2677,25 +2707,25 @@ test('comparison resumes acknowledged interruptions independently and groups pag
   const retry = { kind: 'retry', attempt: 1, acknowledged: true };
   const control = (job: string, body: object) => post('/jobs/' + job + '/control', body);
   assert.equal((await control(a.jobId, { ...retry, acknowledged: false })).statusCode, 400);
-  assert.equal((await control(a.jobId, retry)).json().attempt, 2);
+  assert.equal(bodyOf(await control(a.jobId, retry), JobView).attempt, 2);
   assert.equal((await control(a.jobId, retry)).statusCode, 409);
-  assert.equal((await control(b.jobId, { kind: 'dismiss', attempt: 1 })).json().state, 'cancelled');
+  assert.equal(bodyOf(await control(b.jobId, { kind: 'dismiss', attempt: 1 }), JobView).state, 'cancelled');
   assert.equal((await control(b.jobId, retry)).statusCode, 409);
-  assert.equal((await control(a.jobId, { kind: 'cancel' })).json().state, 'cancelled');
-  assert.equal((await get('/jobs')).json().comparisons.length, 2);
+  assert.equal(bodyOf(await control(a.jobId, { kind: 'cancel' }), JobView).state, 'cancelled');
+  assert.equal(bodyOf(await get('/jobs'), JobSnapshot).comparisons!.length, 2);
   await backupPoint(dir, memoryStore());
 });
 
-test('material trial binds one explicit Control job and rejects cross-mode access before traffic', async t => {
+void test('material trial binds one explicit Control job and rejects cross-mode access before traffic', async t => {
   const { db, artworkRoot, get, post, hosted, scope, target, stranger, dir } = await fixture(t, { localControl: true });
   const action = { ...target, actionId: 'single', intent: 'material', prompt: 'Weathered bronze' };
   const submit = (changes = {}) => post('/comparisons', { ...action, ...changes });
-  assert.equal((await get('/comparisons')).json().intent, 'material');
+  assert.equal(bodyOf(await get('/comparisons'), ComparisonReadiness).intent, 'material');
   assert.equal((await post('/comparisons', action, stranger)).statusCode, 404);
   assert.equal((await submit({ intent: 'appearance' })).statusCode, 409);
   assert.equal((await submit({ family: 'flux-kontext' })).statusCode, 400);
   assert.equal((await submit({ variantId: 'wrong' })).statusCode, 404);
-  const receipt = (await submit()).json();
+  const receipt = bodyOf(await submit(), ComparisonReceipt);
   assert.deepEqual(receipt.request, action);
   assert.equal(receipt.members.length, 1);
   const [{ jobId, workflow }] = receipt.members;
@@ -2728,52 +2758,54 @@ test('material trial binds one explicit Control job and rejects cross-mode acces
     assert.ok('local' in creativeWorker(db, artworkRoot, options).handler.input(job));
   }
   let traffic = 0;
-  const probe = async (): Promise<never> => { traffic++; throw new Error('unexpected traffic'); };
+  const probe = (): Promise<never> => { return promiseOf(() => { traffic++; throw new Error('unexpected traffic'); }); };
   await runTurn(db, { probe, available: probe, run: probe }, creativeWorker(db, artworkRoot, { localComparison: true }).handler);
   assert.equal(traffic, 0);
-  assert.equal((await get('/jobs/' + jobId)).json().state, 'blocked');
-  assert.equal((await get('/refinements/' + jobId)).json().canUpgrade, false);
+  assert.equal(bodyOf(await get('/jobs/' + jobId), JobView).state, 'blocked');
+  assert.equal(bodyOf(await get('/refinements/' + jobId), RefinementBody).canUpgrade, false);
   assert.equal((await post('/refinements', { ...ordinary, requestId: 'upgrade', upgradeOf: jobId, workflow: 'latest' })).statusCode, 409);
   assert.equal((await submit({ actionId: 'fresh', prompt: 'Copper' })).statusCode, 201);
-  assert.equal((await get('/jobs')).json().jobs.length, 2);
+  assert.equal(bodyOf(await get('/jobs'), JobSnapshot).jobs.length, 2);
 });
 
-test('material trial reuses the interrupted seed, enforces locks and preserves selection receipts', async t => {
+void test('material trial reuses the interrupted seed, enforces locks and preserves selection receipts', async t => {
   const { db, artworkRoot, get, post, hosted, scope, target, dir } = await fixture(t, { localControl: true });
   const action = { ...target, actionId: 'material', intent: 'material', prompt: 'Weathered bronze' };
-  const receipt = (await post('/comparisons', action)).json();
+  const receipt = bodyOf(await post('/comparisons', action), ComparisonReceipt);
   const [{ jobId }] = receipt.members;
   const worker = creativeWorker(db, artworkRoot, { localControl: true });
   const fake = await redesignProvider(true);
   t.after(fake.close);
   const seed = db.read(tx => frozen(tx, scope.projectId, jobId)).designRun!.seed;
   const path = '/jobs/' + jobId + '/control';
-  await runTurn(db, { available: async () => true, async run(input) {
-    assert.equal(input.seed, seed);
-    throw new Error('lost response');
+  await runTurn(db, { available: () => Promise.resolve(true), run(input) {
+    return promiseOf(() => {
+      assert.equal(input.seed, seed);
+      throw new Error('lost response');
+    });
   } }, worker.handler);
-  assert.equal((await get('/jobs/' + jobId)).json().state, 'interrupted');
+  assert.equal(bodyOf(await get('/jobs/' + jobId), JobView).state, 'interrupted');
   const deny = await hosted();
   const retry = { kind: 'retry', attempt: 1, acknowledged: true };
   assert.equal((await deny(path, retry)).statusCode, 409);
   assert.equal((await post(path, retry)).statusCode, 200);
   await runTurn(db, worker.provider(fake.origin), worker.handler);
   assert.deepEqual(fake.seeds, [seed]);
-  const candidateId = (await get('/jobs/' + jobId)).json().result.variantId;
+  const candidateId = bodyOf(await get('/jobs/' + jobId), CandidateJob).result.variantId;
   const apply = { ...target, requestId: 'apply', candidateId };
   assert.equal((await deny('/candidates/apply', apply)).statusCode, 409);
   async function lock(value: 'artwork' | null) {
     const result = await post('/scene/commands', { command: { commandId: randomUUID(), target: 'left',
       expectedRevision: apply.revisionId, edit: { type: 'SetLock', lock: value } } });
     assert.equal(result.statusCode, 201);
-    return result.json().scene.revisionId;
+    return bodyOf(result, SceneBody).scene.revisionId;
   }
   const locked = await lock('artwork');
-  assert.equal((await post('/candidates/apply', apply)).json().code, 'conflict');
+  assert.equal(bodyOf(await post('/candidates/apply', apply), ConfirmationBody).code, 'conflict');
   apply.revisionId = locked;
   const denied = await post('/candidates/apply', apply);
-  assert.equal(denied.json().code, 'locked');
-  assert.equal((await post('/candidates/apply', { ...apply, confirmation: denied.json().confirmation })).statusCode, 409);
+  assert.equal(bodyOf(denied, ConfirmationBody).code, 'locked');
+  assert.equal((await post('/candidates/apply', { ...apply, confirmation: bodyOf(denied, ConfirmationBody).confirmation })).statusCode, 409);
   apply.revisionId = await lock(null);
   const applied = await post('/candidates/apply', apply);
   assert.equal(applied.statusCode, 201);

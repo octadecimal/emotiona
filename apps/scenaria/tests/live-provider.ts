@@ -36,7 +36,7 @@ export function steppedBasePixels(width: number, height: number) {
 // registration, edge correction, lighting, crop and publication evidence.
 export function liveProvider(db: ReturnType<typeof openDatabase>, resolve: JobLayerResolver): ImageOperations {
   return {
-    async available() { return true; },
+    available() { return Promise.resolve(true); },
     async run(input, signal) {
       const op = input.operation;
       if (op.kind === 'concept') {

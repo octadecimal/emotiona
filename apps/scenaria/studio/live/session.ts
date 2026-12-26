@@ -173,8 +173,9 @@ export function openProject({ account, signal, expire, project, client }: Access
       if ([401, 403].includes(response.status)) expire();
       signal.throwIfAborted();
       if (response.status === 409) {
-        const error = await response.json();
-        if (allowOverride && error.code === 'locked' && !confirmation && typeof error.confirmation === 'string' &&
+        const error = z.object({ code: z.unknown().optional(), confirmation: z.unknown().optional() })
+          .safeParse(await response.json()).data;
+        if (allowOverride && error?.code === 'locked' && !confirmation && typeof error.confirmation === 'string' &&
           window.confirm('Override protection for this replacement only? The lock will stay on.')) {
           confirmation = error.confirmation;
           return send();

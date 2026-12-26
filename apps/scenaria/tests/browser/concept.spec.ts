@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ApprovedBreakdown } from '../../../../libs/scenaria/contracts/index.ts';
 import { approval } from '../../../../libs/scenaria/testing/index.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -33,7 +34,7 @@ test('typing dimensions commits once per field and preserves the symbol arrangem
   await rows.fill('3');
   await button(page, 'Build Scene').first().click();
   await button(page, 'Confirm build').click();
-  const request = JSON.parse(await page.getByLabel('Confirmed request').textContent() ?? '');
+  const request = ApprovedBreakdown.parse(JSON.parse(await page.getByLabel('Confirmed request').textContent() ?? ''));
   expect(request.grid).toEqual(approval.grid);
   expect(request.planRevision).toBe(approval.planRevision + 4);
 });
@@ -128,11 +129,13 @@ test('only confirmation approves, and both entry points send the same selected d
     await expect(page.getByLabel('Confirmed request')).toHaveCount(0);
     await build.click();
     await button(page, 'Confirm build').evaluate(node => {
-      (node as HTMLButtonElement).click();
-      (node as HTMLButtonElement).click();
+      if (!(node instanceof HTMLButtonElement)) throw new Error('Expected a button');
+      node.click();
+      if (!(node instanceof HTMLButtonElement)) throw new Error('Expected a button');
+      node.click();
     });
     await expect(page.getByText('1 request confirmed')).toBeVisible();
-    const request = JSON.parse(await page.getByLabel('Confirmed request').textContent() ?? '');
+    const request = ApprovedBreakdown.parse(JSON.parse(await page.getByLabel('Confirmed request').textContent() ?? ''));
     expect(request).toMatchObject({ conceptId: 'dawn', source: { width: 320, height: 180 },
       grid: { columns: 4, rows: 3 }, roots: ['frame', 'group-1', 'reels', 'plate'] });
     expect(request.planRevision).toBeGreaterThan(1);

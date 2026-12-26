@@ -6,6 +6,7 @@ import { prepareLayer } from '../layers.ts';
 import { prepareUploadedLayer } from './upload.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
 import { recoverRails } from '../rails.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 160, height: 96 };
 const { width, height } = dimensions;
@@ -30,7 +31,7 @@ const pattern = (x: number, y: number) => {
   return [20, 75 + relief, 110 + relief];
 };
 
-test('fragmentary segmentation recovers connected rails without attached background or detached ornaments', async () => {
+void test('fragmentary segmentation recovers connected rails without attached background or detached ornaments', async () => {
   for (const color of [[220, 156, 49], [202, 201, 218]]) {
     const rail = (x: number, y: number) => inside(rim, x, y) && !inside(aperture, x, y);
     const source = pixels((x, y) => {
@@ -46,7 +47,7 @@ test('fragmentary segmentation recovers connected rails without attached backgro
     matte[(22 * frame.width + 25) * 4] = 255; // painted mark inside opening
     const operation = { ...common, kind: 'extract', region: frame };
     const job = await prepareLayer({ requestId: 'frame', workflow: selectLayerWorkflow('extract'), operation },
-      'proof', async () => ({ source, opening: aperture }), signal);
+      'proof', () => promiseOf(() => ({ source, opening: aperture })), signal);
     const { variant, result, provenance } = await job.finish(matte.slice());
     assert.ok(variant);
     let lost = 0, spill = 0;
@@ -77,7 +78,7 @@ function fragment() {
 }
 
 for (const [name, inset] of [['blue spill', [35, 65, 160]], ['sandstone', [176, 144, 112]]] as const) {
-  test('does not propagate ' + name + ' from the surrounding wall', () => {
+  void test('does not propagate ' + name + ' from the surrounding wall', () => {
     const source = pixels((x, y) => rail(x, y) ? gold.map(v => v - (x + y) % 24)
       : inside(frame, x, y) && !inside(rim, x, y) && y < 80 ? [...inset] : pattern(x, y));
     const alpha = fragment();
@@ -93,7 +94,7 @@ for (const [name, inset] of [['blue spill', [35, 65, 160]], ['sandstone', [176, 
   });
 }
 
-test('a single opaque line cannot establish a rail palette or extend the supported thickness', () => {
+void test('a single opaque line cannot establish a rail palette or extend the supported thickness', () => {
   const source = pixels((x, y) => inside(frame, x, y) && !inside(aperture, x, y)
     ? y < 12 ? [35, 65, 160] : gold : pattern(x, y));
   const alpha = new Uint8Array(frame.width * frame.height);
@@ -107,7 +108,7 @@ test('a single opaque line cannot establish a rail palette or extend the support
   assert.equal(alpha[local(75, 16)], 0);
 });
 
-test('a deep header cannot widen thinner side rails or the sill', () => {
+void test('a deep header cannot widen thinner side rails or the sill', () => {
   const source = pixels((x, y) => inside(frame, x, y) && !inside(aperture, x, y) ? gold : pattern(x, y));
   const alpha = new Uint8Array(frame.width * frame.height);
   for (const y of [12, 13]) alpha.fill(255, local(61, y), local(99, y));
@@ -121,7 +122,7 @@ test('a deep header cannot widen thinner side rails or the sill', () => {
   assert.equal(alpha[local(77, 85)], 0);
 });
 
-test('only restores the supported inner strip of wider side rails', () => {
+void test('only restores the supported inner strip of wider side rails', () => {
   const wide = { ...rim, x: 43, width: 74 };
   const source = pixels((x, y) => inside(wide, x, y) && !inside(aperture, x, y) ? gold : pattern(x, y));
   const alpha = fragment();
@@ -131,7 +132,7 @@ test('only restores the supported inner strip of wider side rails', () => {
   for (const x of [52, 107]) assert.equal(alpha[local(x, 45)], 0);
 });
 
-test('a painted symbol in the center cannot veto the segmented frame palette', () => {
+void test('a painted symbol in the center cannot veto the segmented frame palette', () => {
   const source = pixels((x, y) => inside(rim, x, y) ? gold : pattern(x, y));
   const alpha = fragment();
   recoverRails(alpha, source, dimensions, frame, aperture);
@@ -139,7 +140,7 @@ test('a painted symbol in the center cannot veto the segmented frame palette', (
   assert.equal(alpha[local(78, 45)], 0);
 });
 
-test('restores long translucent runs and retains edge ramps and small enclosed details', () => {
+void test('restores long translucent runs and retains edge ramps and small enclosed details', () => {
   const source = pixels((x, y) => rail(x, y) ? gold : pattern(x, y));
   const alpha = fragment();
   for (let y = 17; y < 85; y++) {
@@ -156,11 +157,11 @@ test('restores long translucent runs and retains edge ramps and small enclosed d
   assert.deepEqual([77, 79, 81].map(x => alpha[local(x, 21)]), [0, 40, 170]);
 });
 
-test('a patterned wall with no rail evidence is never converted to a rectangular frame', async () => {
+void test('a patterned wall with no rail evidence is never converted to a rectangular frame', async () => {
   const source = pixels((x, y) => inside(frame, x, y) && !inside(aperture, x, y)
     ? pattern(x, y).toReversed() : pattern(x, y));
   const job = await prepareLayer({ requestId: 'frame', workflow: selectLayerWorkflow('extract'),
-    operation: { ...common, kind: 'extract', region: frame } }, 'proof', async () => ({ source, opening: aperture }), signal);
+    operation: { ...common, kind: 'extract', region: frame } }, 'proof', () => promiseOf(() => ({ source, opening: aperture })), signal);
   const matte = new Uint8Array(frame.width * frame.height * 4);
   matte[0] = 77;
   const { variant } = await job.finish(matte);
@@ -168,12 +169,12 @@ test('a patterned wall with no rail evidence is never converted to a rectangular
   assert.ok(variant!.alpha.subarray(1).every(a => !a));
 });
 
-test('a regenerated crop has no exterior context and cannot borrow the original frame silhouette', async () => {
+void test('a regenerated crop has no exterior context and cannot borrow the original frame silhouette', async () => {
   const source = pixels((x, y) => rail(x, y) ? gold : pattern(x, y));
   for (const version of ['v1', 'v2']) {
     const job = await prepareLayer({ requestId: 'repair', workflow: { id: 'flux-variant', version },
       operation: { ...common, kind: 'regenerate', region: frame, prompt: 'Complete border' } },
-      'proof', async () => ({ source, opening: aperture }), signal);
+      'proof', () => promiseOf(() => ({ source, opening: aperture })), signal);
     const decoded = new Uint8Array(job.size.width * job.size.height * 4);
     for (let y = 0; y < job.size.height; y++) {
       for (let x = 0; x < job.size.width; x++) {
@@ -194,7 +195,7 @@ async function plate(regions: Region[], removed: number[]) {
   const source = pixels((x, y) => regions.some(r => inside(r, x, y)) ? removed : pattern(x, y));
   const operation = { ...common, kind: 'inpaint', regions, prompt: 'Empty courtyard' };
   const job = await prepareUploadedLayer({ requestId: 'plate', workflow: selectLayerWorkflow('inpaint'), operation,
-    seed: 42 }, 'proof', async () => ({ source }), signal);
+    seed: 42 }, 'proof', () => promiseOf(() => ({ source })), signal);
   const guide = await sharp(job.upload.bytes).ensureAlpha().raw().toBuffer();
   return { guide, job };
 }
@@ -202,7 +203,7 @@ async function plate(regions: Region[], removed: number[]) {
 const overlapping = [{ x: 22, y: 9, width: 116, height: 77 },
   { x: 0, y: 38, width: 32, height: 58 }, { x: 128, y: 38, width: 32, height: 58 }];
 
-test('overlapping removals spanning full rows preserve texture without sampling any hidden artwork', async () => {
+void test('overlapping removals spanning full rows preserve texture without sampling any hidden artwork', async () => {
   const regions = overlapping;
   const at = (guide: Buffer, y: number) => new Set(Array.from({ length: 100 }, (_, x) => guide[(y * width + x + 30) * 4 + 1]));
   const { guide } = await plate(regions, [255, 0, 0]);
@@ -211,7 +212,7 @@ test('overlapping removals spanning full rows preserve texture without sampling 
   assert.ok(guide.every((v, i) => i % 4 !== 3 || v === 255));
 });
 
-test('scores the exposed perimeter of a flat union and excludes every suspect neighbor as a donor', async () => {
+void test('scores the exposed perimeter of a flat union and excludes every suspect neighbor as a donor', async () => {
   const { job } = await plate(overlapping, [255, 0, 0]);
   const covered = (x: number, y: number) => overlapping.some(r => inside(r, x, y));
   const scar = pixels((x, y) => covered(x, y) ? [128, 128, 128] : pattern(x, y));
@@ -221,7 +222,7 @@ test('scores the exposed perimeter of a flat union and excludes every suspect ne
   assert.ok(result.rgba.every((v, i) => i % 4 !== 0 || v === 20));
 });
 
-test('a separate smooth patch is excluded from donors without changing its pixels', async () => {
+void test('a separate smooth patch is excluded from donors without changing its pixels', async () => {
   const neighbor = { x: 5, y: 20, width: 22, height: 48 };
   const { job } = await plate([neighbor, frame], [255, 0, 0]);
   const scar = pixels((x, y) => inside(frame, x, y) ? [128, 128, 128]
@@ -233,7 +234,7 @@ test('a separate smooth patch is excluded from donors without changing its pixel
     || v === (inside(neighbor, (i / 4) % width, Math.floor(i / 4 / width)) ? 38 : 20)));
 });
 
-test('uses vertical texture when a horizontal donor is only one to eight pixels wide', async () => {
+void test('uses vertical texture when a horizontal donor is only one to eight pixels wide', async () => {
   for (let margin = 1; margin <= 8; margin++) {
     const regions = overlapping.map(r => ({ ...r }));
     regions[1]!.x = margin;
@@ -245,7 +246,7 @@ test('uses vertical texture when a horizontal donor is only one to eight pixels 
   }
 });
 
-test('favors the longer donor when both axes have fewer than nine pixels of texture', async () => {
+void test('favors the longer donor when both axes have fewer than nine pixels of texture', async () => {
   const { guide } = await plate([{ x: 8, y: 1, width: 144, height: 94 }], [255, 0, 0]);
   for (const y of [8, 25, 53, 80]) {
     assert.equal(guide[(y * width + 8) * 4 + 1], pattern(7, y)[1]);
@@ -256,7 +257,7 @@ test('favors the longer donor when both axes have fewer than nine pixels of text
   }
 });
 
-test('a flat rectangular sampler scar is repaired from generated context, preserving a good result', async () => {
+void test('a flat rectangular sampler scar is repaired from generated context, preserving a good result', async () => {
   const { job } = await plate([frame], [255, 0, 0]);
   const generated = pixels((x, y) => pattern(x + 4, y).toReversed());
   const scar = pixels((x, y) => inside(frame, x, y) ? [0, 65, 90] : pattern(x + 4, y).toReversed());

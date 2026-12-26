@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { backupPoint, RecoveryError, restorePoint, type PrivateStore } from '../hosted/recovery.ts';
 import { recoveryFailure } from '../hosted/r2.ts';
 import { concepts, confirm, editPlan, publishDirection, saveDraft, startConcept, submitConcept } from '../../../libs/scenaria/concepts/index.ts';
@@ -82,7 +82,7 @@ async function seed(root: string, path: string, initialBuild: boolean | null) {
 }
 
 for (const reconfirm of [false, true]) {
-  test(`recover an unsubmitted approval after editing${reconfirm ? ' and reconfirming' : ''}`, async t => {
+  void test(`recover an unsubmitted approval after editing${reconfirm ? ' and reconfirming' : ''}`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'scenaria-approval-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const { db, project, replacement } = await seed(root, join(root, 'scenaria.sqlite'), false);
@@ -103,7 +103,7 @@ for (const reconfirm of [false, true]) {
   });
 }
 
-test('a superseded unsubmitted approval needs a newer draft with a different approval ID', async t => {
+void test('a superseded unsubmitted approval needs a newer draft with a different approval ID', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-superseded-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { db, project, replacement } = await seed(root, join(root, 'scenaria.sqlite'), false);
@@ -123,7 +123,7 @@ test('a superseded unsubmitted approval needs a newer draft with a different app
 });
 
 for (const kind of ['retryElement', 'refine'] as const) {
-  test(`${kind} respects reserved approval IDs and replays existing collisions after recovery`, async t => {
+  void test(`${kind} respects reserved approval IDs and replays existing collisions after recovery`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'scenaria-reserved-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const { db, scope, project, replacement, command } = await seed(root, join(root, 'scenaria.sqlite'), false);
@@ -172,7 +172,7 @@ for (const kind of ['retryElement', 'refine'] as const) {
   });
 }
 
-test('recover a completed concept job from before concept requests were recorded', async t => {
+void test('recover a completed concept job from before concept requests were recorded', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-legacy-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const db = openDatabase(join(root, 'scenaria.sqlite'));
@@ -200,7 +200,7 @@ function removeOpening(tx: Transaction, request: string) {
   return tx.run('DELETE FROM event_journal WHERE project=? AND sequence=?', String(row.project), Number(row.sequence));
 }
 
-test('recovery reads partial edits and nested sibling order from the original parent', async t => {
+void test('recovery reads partial edits and nested sibling order from the original parent', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-undo-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { db, foreign, other, foreignRevision } = await seed(root, join(root, 'scenaria.sqlite'), null);
@@ -258,7 +258,7 @@ test('recovery reads partial edits and nested sibling order from the original pa
   });
 });
 
-test('recover a disabled approval submitted later without changing the saved revision', async t => {
+void test('recover a disabled approval submitted later without changing the saved revision', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-delayed-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { db, project, replacement } = await seed(root, join(root, 'scenaria.sqlite'), false);
@@ -279,7 +279,7 @@ test('recover a disabled approval submitted later without changing the saved rev
   } finally { restored.close(); }
 });
 
-test('a contiguous journal must still reflect the current job, result and edited draft', async t => {
+void test('a contiguous journal must still reflect the current job, result and edited draft', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-tail-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const { db, project, foreign, foreignJob, foreignRevision } = await seed(root, join(root, 'scenaria.sqlite'), null);
@@ -344,7 +344,7 @@ test('a contiguous journal must still reflect the current job, result and edited
   });
 });
 
-test('recovery checks history, event, retry and concept ownership on both paths', async t => {
+void test('recovery checks history, event, retry and concept ownership on both paths', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-history-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const path = join(root, 'scenaria.sqlite');
@@ -506,7 +506,7 @@ async function checkDamage(t: TestContext, root: string, objects: Map<string, Bu
       // Recompute the digest to exercise semantic validation on restore.
       const bytes = await readFile(path);
       objects.set(dbKey, bytes);
-      const metadata = JSON.parse(objects.get(marker)!.toString());
+      const metadata = z.looseObject({ sha256: z.string() }).parse(JSON.parse(objects.get(marker)!.toString()));
       metadata.sha256 = createHash('sha256').update(bytes).digest('hex');
       objects.set(marker, Buffer.from(JSON.stringify(metadata)));
       const before = objects.size;

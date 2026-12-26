@@ -17,8 +17,7 @@ import { lookupLayer, selectLayerWorkflow, type Graph } from '../../../libs/scen
 
 export const Arm = z.enum(['today', 'style', 'room', 'kontext']);
 export type Arm = z.infer<typeof Arm>;
-const Rail = z.enum(['top', 'right', 'bottom', 'left']);
-type Rail = z.infer<typeof Rail>;
+type Rail = 'top' | 'right' | 'bottom' | 'left';
 
 /** The long side each arm paints at. Fitting brings every frame back to its approved region. */
 export const longSides: Readonly<Record<Arm, number>> = Object.freeze({ today: 768, style: 768, room: 960, kontext: 1024 });
@@ -155,7 +154,7 @@ export async function render(origin: string, job: Pick<Awaited<ReturnType<typeof
     const start = at('execution_start'), end = at('execution_success');
     const seconds = typeof start === 'number' && typeof end === 'number' ? (end - start) / 1000 : undefined;
     const pngs = await Promise.all(images.map(async image =>
-      Buffer.from(await (await call('/view?' + new URLSearchParams(image))).arrayBuffer())));
+        Buffer.from(await (await call('/view?' + new URLSearchParams(image).toString())).arrayBuffer())));
     return { png: pngs[0]!, pngs, seconds };
   }
 }

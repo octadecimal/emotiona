@@ -41,7 +41,7 @@ export async function prepareShape(input: Shape, prefix: string) {
   const job = await prepareLayer({
     requestId: prefix, workflow, seed,
     operation: { kind: 'regenerate', sourceId: 'picture', dimensions, region, prompt },
-  }, prefix, async () => ({ source, prior: { maskId: 'mask', sourceId: 'picture', region, alpha: mask } }),
+  }, prefix, () => Promise.resolve({ source, prior: { maskId: 'mask', sourceId: 'picture', region, alpha: mask } }),
   new AbortController().signal);
   if (method !== 'outline') return job;
   const denoise = input.denoise ?? lookupLayer(selectLayerWorkflow('regenerate'))!.settings.denoise;
@@ -98,7 +98,7 @@ async function render(origin: string, job: Awaited<ReturnType<typeof prepareShap
     }
     const image = entry.outputs[job.output]?.images[0];
     if (entry.status.status_str !== 'success' || !image) throw new Error('ComfyUI could not finish ' + client);
-    return Buffer.from(await (await call('/view?' + new URLSearchParams(image))).arrayBuffer());
+  return Buffer.from(await (await call('/view?' + new URLSearchParams(image).toString())).arrayBuffer());
   }
 }
 

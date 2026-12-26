@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { BuiltScene } from '../../../../libs/scenaria/contracts/index.ts';
+import { z } from 'zod';
 import { claimNext, settle } from '../../../../libs/scenaria/queue/index.ts';
 import { frozen } from '../../../../libs/scenaria/refinements/index.ts';
 import { openScene } from '../../../../libs/scenaria/revisions/index.ts';
@@ -10,7 +11,11 @@ import { saveScene } from './stored-scene.ts';
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const inspector = (page: Page) => page.getByRole('region', { name: 'Inspector' });
-const scene = (stack: Stack) => stack.db.read(tx => openScene(tx, stack.scope).scene) as BuiltScene;
+const scene = (stack: Stack) => {
+  const document = stack.db.read(tx => openScene(tx, stack.scope).scene);
+  if (document.state !== 'built') throw new Error('Expected a built fixture scene');
+  return document;
+};
 const leftVariant = (scene: BuiltScene) =>
   scene.hierarchy.elements.flatMap(e => e.id === 'left' && 'variantId' in e ? [e.variantId] : [])[0]!;
 const saved = (page: Page) => expect(page.locator('.workbench-bar').getByText('Saved', { exact: true })).toBeVisible();
@@ -205,8 +210,8 @@ test('moving the box or undoing leaves focus wherever the artist puts it next', 
     // Leave the box within the frame that moves it.
     await part.evaluate((box, slider) => {
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
-      slider!.focus();
-    }, await width.elementHandle() as unknown as HTMLElement);
+      slider.focus();
+    }, await width.elementHandle());
     await expect.poll(async () => (await part.boundingBox())!.x).toBeLessThan(x);
     await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
     await expect(width).toBeFocused();
@@ -237,8 +242,9 @@ test('a run that waits, is interrupted or finishes while the artist is elsewhere
     await openLantern(page, stack);
     const panel = await drawOneChange(page);
     const status = panel.getByRole('status');
-    const jobs = () => stack.db.read(tx => tx.all('SELECT id, state FROM worker_jobs WHERE project=? AND request<>?',
-      stack.scope.projectId, 'build')) as { id: string; state: string }[];
+    const jobs = () => z.array(z.object({ id: z.string(), state: z.string() })).parse(
+      stack.db.read(tx => tx.all('SELECT id, state FROM worker_jobs WHERE project=? AND request<>?', stack.scope.projectId, 'build')),
+    );
 
     // The generator can't be reached: the run waits, and says so.
     stack.fake.offline = true;
@@ -292,10 +298,11 @@ test('Save for later says when this browser can’t keep the drawing, and leaves
   try {
     // Browser storage refuses every write until the test frees it. Reading still works.
     await page.addInitScript(() => {
-      const { setItem } = Storage.prototype;
+      const setItem: unknown = Reflect.get(Storage.prototype, 'setItem');
+      if (typeof setItem !== 'function') throw new Error('Expected a native storage method');
       Storage.prototype.setItem = function (key, value) {
         if (!document.documentElement.dataset.storageFreed) throw new DOMException('Storage is full', 'QuotaExceededError');
-        setItem.call(this, key, value);
+        Reflect.apply(setItem, this, [key, value]);
       };
     });
     await openLantern(page, stack);

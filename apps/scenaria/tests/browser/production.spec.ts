@@ -8,8 +8,7 @@ function button(page: Page, name: string) {
 }
 
 function pixel(page: Page, x: number, y: number) {
-  return page.locator('.workspace-canvas canvas').evaluate((node, point) =>
-    [...(node as HTMLCanvasElement).getContext('2d')!.getImageData(point.x, point.y, 1, 1).data], { x, y });
+  return page.locator('.workspace-canvas canvas').evaluate((node, point) => { if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas'); return [...node.getContext('2d')!.getImageData(point.x, point.y, 1, 1).data]; }, { x, y });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -34,7 +33,10 @@ test('show the concept through assembly, then edit through the last stage', asyn
 test('refine in place and inspect both environments before applying', async ({ page }) => {
   const canvas = page.locator('.workspace-canvas canvas');
   const original = await canvas.elementHandle();
-  const before = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
+  const before = await canvas.evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+      return node.toDataURL();
+    });
   await button(page, 'Refine cutout').click();
   await button(page, 'Keep').click();
   await canvas.click({ position: { x: 200, y: 150 } });
@@ -53,12 +55,18 @@ test('refine in place and inspect both environments before applying', async ({ p
   await button(page, 'Apply cutout').click();
   await expect(button(page, 'Correction 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Needs review')).toHaveCount(0);
-  expect(await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL())).not.toBe(before);
+  expect(await canvas.evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+      return node.toDataURL();
+    })).not.toBe(before);
   await button(page, 'Original').click();
   await expect(button(page, 'Original')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Needs review')).toBeVisible();
-  expect(await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL())).toBe(before);
-  expect(await original!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await canvas.evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+      return node.toDataURL();
+    })).toBe(before);
+  expect(await original.evaluate(node => node.isConnected)).toBe(true);
 });
 
 test('a single stroke reaches the source edge and resumes after re-entry', async ({ page }) => {
@@ -154,7 +162,10 @@ test('paint past the crop after moving, scaling and zooming, then cancel', async
   await page.getByLabel('Position Y').fill('140');
   await page.getByRole('slider', { name: 'Size' }).fill('80');
   const canvas = page.locator('.workspace-canvas canvas');
-  const before = await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL());
+  const before = await canvas.evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+      return node.toDataURL();
+    });
   await button(page, 'Refine cutout').click();
   await page.getByRole('slider', { name: 'Zoom' }).fill('1.5');
   await page.getByRole('slider', { name: 'Brush size' }).fill('36');
@@ -163,8 +174,7 @@ test('paint past the crop after moving, scaling and zooming, then cancel', async
   // lies 32 scene units above center in an 80-unit view. It should be
   // absent, restored with Keep, then absent again with Remove.
   const tip = { x: box.width / 2, y: box.height / 10 };
-  const alpha = (x: number) => canvas.evaluate((node, column) =>
-    (node as HTMLCanvasElement).getContext('2d')!.getImageData(column, 72, 1, 1).data[3], x);
+  const alpha = (x: number) => canvas.evaluate((node, column) => { if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas'); return node.getContext('2d')!.getImageData(column, 72, 1, 1).data[3]; }, x);
   await button(page, 'Isolated').click();
   expect(await alpha(360)).toBe(0);
   await button(page, 'Keep').click();
@@ -177,7 +187,10 @@ test('paint past the crop after moving, scaling and zooming, then cancel', async
   await button(page, 'Isolated').click();
   expect(await alpha(360)).toBe(0);
   await button(page, 'Cancel').click();
-  expect(await canvas.evaluate(node => (node as HTMLCanvasElement).toDataURL())).toBe(before);
+  expect(await canvas.evaluate(node => {
+      if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+      return node.toDataURL();
+    })).toBe(before);
 });
 
 test('discard late results, keep the comparison split and preserve the canvas', async ({ page }) => {
@@ -195,7 +208,7 @@ test('discard late results, keep the comparison split and preserve the canvas', 
   await expect(divider).toHaveAttribute('aria-valuenow', '0');
   await divider.press('End');
   await expect(divider).toHaveAttribute('aria-valuenow', '100');
-  expect(await canvas!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true);
 });
 
 test('a pending prompt stays with its target through selection, compare and restore', async ({ page }) => {

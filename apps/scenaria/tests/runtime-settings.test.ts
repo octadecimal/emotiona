@@ -14,10 +14,12 @@ import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { journeyWire } from './journey-wire.ts';
+import { SessionToken } from './response.ts';
 
 const suffixes = ['ORIGIN', 'SESSION_KEY', 'DEV_GENERATION_USER', 'DATABASE', 'ARTWORK_ROOT', 'COMFY_ORIGIN'];
 const entries = { api: 'api/server.ts', worker: 'worker/server.ts', dev: 'hosted/dev/server.ts' };
-type Entry = keyof typeof entries;
+const entryNames = ['api', 'worker', 'dev'] as const;
+type Entry = typeof entryNames[number];
 type Settings = Record<string, string>;
 
 function fixture(t: TestContext) {
@@ -46,9 +48,10 @@ function launch(t: TestContext, entry: Entry, env: Settings) {
   return { stop, output: () => output, async exit() {
     // A server that started instead of refusing would otherwise never exit.
     const timer = setTimeout(() => child.kill(), 20_000);
-    const [code] = await closed;
+    const code: unknown = (await closed)[0];
+    assert.ok(code === null || typeof code === 'number');
     clearTimeout(timer);
-    return { code: code as number | null, output };
+    return { code, output };
   } };
 }
 
@@ -66,8 +69,8 @@ function contents(root: string): string[] {
   }).sort();
 }
 
-for (const entry of Object.keys(entries) as Entry[]) {
-  test(entry + ' refuses every retired setting before touching storage', async t => {
+for (const entry of entryNames) {
+  void test(entry + ' refuses every retired setting before touching storage', async t => {
     const root = fixture(t);
     await Promise.all(suffixes.map(async (suffix, i) => {
       // An empty value is still present, so it is refused like any other.
@@ -78,7 +81,7 @@ for (const entry of Object.keys(entries) as Entry[]) {
     assert.deepEqual(contents(root), []);
   });
 
-  test(entry + ' refuses a setup that has only the retired names', async t => {
+  void test(entry + ' refuses a setup that has only the retired names', async t => {
     const root = fixture(t);
     const old = Object.fromEntries(Object.entries(settings(root))
       .map(([name, value]) => [name.replace('SCENARIA_', 'SCENERRA_'), value]));
@@ -88,7 +91,7 @@ for (const entry of Object.keys(entries) as Entry[]) {
 }
 
 for (const entry of ['api', 'worker'] as const) {
-  test(entry + ' with a stale artwork root leaves existing data alone, even beside the new name', async t => {
+  void test(entry + ' with a stale artwork root leaves existing data alone, even beside the new name', async t => {
     const root = fixture(t);
     const env = settings(root);
     const db = openDatabase(env.SCENARIA_DATABASE!);
@@ -104,11 +107,11 @@ for (const entry of ['api', 'worker'] as const) {
   });
 }
 
-test('each server still requires its settings under the new names', async t => {
+void test('each server still requires its settings under the new names', async t => {
   const root = fixture(t);
   const required = { api: ['DATABASE', 'ORIGIN', 'SESSION_KEY'], worker: ['DATABASE', 'COMFY_ORIGIN'],
     dev: ['ORIGIN', 'SESSION_KEY'] };
-  for (const entry of Object.keys(required) as Entry[]) {
+  for (const entry of entryNames) {
     for (const suffix of required[entry]) {
       const env = settings(root);
       delete env['SCENARIA_' + suffix];
@@ -123,7 +126,9 @@ test('each server still requires its settings under the new names', async t => {
 async function freePort() {
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const { port } = server.address() as { port: number };
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const { port } = address;
   server.close();
   await once(server, 'close');
   return port;
@@ -137,7 +142,7 @@ async function until<T>(read: () => Promise<T | undefined>, what: () => string) 
   throw new Error('Timed out: ' + what());
 }
 
-test('API and worker start on the new names alone and share the default artwork directory', async t => {
+void test('API and worker start on the new names alone and share the default artwork directory', async t => {
   const root = fixture(t);
   await using wire = await journeyWire();
   const port = await freePort();
@@ -165,7 +170,7 @@ test('API and worker start on the new names alone and share the default artwork 
       return response;
     }
     const session = async (payload?: object) => {
-      csrf = ((await (await request('/session', payload)).json()) as { csrfToken: string }).csrfToken;
+      csrf = SessionToken.parse(await (await request('/session', payload)).json()).csrfToken;
     };
     await session();
     await session({ username: 'artist', password: 'test' });
@@ -185,7 +190,7 @@ test('API and worker start on the new names alone and share the default artwork 
   }
 });
 
-test('the dev worker names the same artwork directory that the dev API fixes', () => {
+void test('the dev worker names the same artwork directory that the dev API fixes', () => {
   const dev = 'hosted/dev';
   const unit = readdirSync(dev).find(file => file.endsWith('-dev-worker.service'))!;
   const [, artworkRoot] = /artworkRoot: '([^']+)'/.exec(readFileSync(join(dev, 'server.ts'), 'utf8')) ?? [];

@@ -6,8 +6,9 @@ import { OperationInput } from '../api/index.ts';
 import { runOperation } from '../worker/index.ts';
 import { approval, scene, syntheticImages } from '../../../libs/scenaria/testing/index.ts';
 import { fakeOperations } from '../../../libs/scenaria/testing/operations.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
-test('rejects a truncated operation result before passing pixels to a consumer', () => {
+void test('rejects a truncated operation result before passing pixels to a consumer', () => {
   const result = {
     requestId: 'r', workflow: { id: 'fake', version: 'v1' }, provider: 'fake', model: 'test',
     dimensions: { width: 2, height: 1 }, rgba: new Uint8Array(4),
@@ -15,7 +16,7 @@ test('rejects a truncated operation result before passing pixels to a consumer',
   assert.equal(OperationResult.safeParse(result).success, false);
 });
 
-test('validates a synthetic request through both boundaries and correlates its response', async () => {
+void test('validates a synthetic request through both boundaries and correlates its response', async () => {
   const request = {
     requestId: 'req', workflow: { id: 'garden', version: 'v1' },
     operation: { kind: 'concept', prompt: '  twilight  ', dimensions: approval.source, references: [] },
@@ -30,12 +31,12 @@ test('validates a synthetic request through both boundaries and correlates its r
   await assert.rejects(runOperation(fakeOperations, input, AbortSignal.abort()), { name: 'AbortError' });
   await assert.rejects(runOperation(fakeOperations, { ...request, endpoint: 'forbidden' }, signal));
   for (const patch of [{ requestId: 'other' }, { workflow: { id: 'garden', version: 'v2' } }]) {
-    const wrong = { ...fakeOperations, run: async () => ({ ...result, ...patch }) };
+    const wrong = { ...fakeOperations, run: () => promiseOf(() => ({ ...result, ...patch })) };
     await assert.rejects(runOperation(wrong, input, signal), /mismatch/);
   }
 });
 
-test('resolves every synthetic source, layer, cutout and effect to registered RGBA bytes', () => {
+void test('resolves every synthetic source, layer, cutout and effect to registered RGBA bytes', () => {
   const images = syntheticImages();
   for (const variant of scene().variants) {
     const { source, output } = variant.crop;
@@ -47,7 +48,7 @@ test('resolves every synthetic source, layer, cutout and effect to registered RG
   assert.notDeepEqual(images.get('painting'), images.get('plate-1'));
 });
 
-test('the fake concept carries matching provenance and its original through the worker', async () => {
+void test('the fake concept carries matching provenance and its original through the worker', async () => {
   const request = {
     requestId: 'evidence', workflow: { id: 'garden', version: 'v1' }, seed: 42,
     operation: { kind: 'concept', prompt: '  twilight  ', dimensions: approval.source, references: [] },
@@ -68,7 +69,7 @@ test('the fake concept carries matching provenance and its original through the 
     assert.equal(OperationResult.safeParse({ ...result, ...patch }).success, false);
   }
   for (const patch of [{ seed: 73 }, { operation: { ...request.operation, prompt: 'other' } }]) {
-    await assert.rejects(runOperation({ ...fakeOperations, run: async () => result }, { ...request, ...patch }, signal),
+    await assert.rejects(runOperation({ ...fakeOperations, run: () => promiseOf(() => result) }, { ...request, ...patch }, signal),
       /mismatch/);
   }
   const regenerate = {
@@ -78,10 +79,10 @@ test('the fake concept carries matching provenance and its original through the 
       sourceId: 'painting', region: { x: 0, y: 0, ...approval.source },
     },
   };
-  await assert.rejects(runOperation({ ...fakeOperations, run: async () => result }, regenerate, signal), /mismatch/);
+  await assert.rejects(runOperation({ ...fakeOperations, run: () => promiseOf(() => result) }, regenerate, signal), /mismatch/);
 });
 
-test('all synthetic layer operations carry correlated evidence and reject bare results', async () => {
+void test('all synthetic layer operations carry correlated evidence and reject bare results', async () => {
   const { signal } = new AbortController();
   const base = { sourceId: 'painting', dimensions: approval.source };
   const region = { x: 10, y: 20, width: 32, height: 16 };
@@ -94,8 +95,8 @@ test('all synthetic layer operations carry correlated evidence and reject bare r
   ]) {
     const request = { requestId: 'layer', workflow, seed: 42, operation };
     const result = await runOperation(fakeOperations, request, signal);
-    const replay = { ...fakeOperations, run: async () => result };
-    const bare = { ...fakeOperations, run: async () => ({ ...result, layer: undefined }) };
+    const replay = { ...fakeOperations, run: () => promiseOf(() => result) };
+    const bare = { ...fakeOperations, run: () => promiseOf(() => ({ ...result, layer: undefined })) };
     await assert.rejects(runOperation(bare, request, signal), /Layer evidence mismatch/);
     assert.deepEqual(result.layer?.operation, operation);
     assert.ok(result.layer?.original.length);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { z } from 'zod';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -48,7 +49,7 @@ async function fixture(t: TestContext) {
 
 for (const link of ['missing', 'another owner’s']) {
   for (const kind of ['build result', 'refine payload']) {
-    test(`backup rejects a ${kind} pointing to ${link} revision`, async t => {
+    void test(`backup rejects a ${kind} pointing to ${link} revision`, async t => {
       const f = await fixture(t);
       const revisionId = link === 'missing' ? randomUUID() : (await f.create('other')).revisionId;
       if (kind === 'build result') f.result(revisionId);
@@ -62,26 +63,26 @@ for (const link of ['missing', 'another owner’s']) {
   }
 }
 
-test('backup rejects a job result without its job', async t => {
+void test('backup rejects a job result without its job', async t => {
   const f = await fixture(t);
   f.result(f.revisionId, randomUUID());
   await assert.rejects(f.backup(), /job/i);
 });
 
-test('backup rejects a result for another project’s job even when the revision is local', async t => {
+void test('backup rejects a result for another project’s job even when the revision is local', async t => {
   const f = await fixture(t);
   const other = await f.create('other');
   f.result(other.revisionId, f.job.id, other.projectId);
   await assert.rejects(f.backup(), /job/i);
 });
 
-test('backup rejects a job without its project', async t => {
+void test('backup rejects a job without its project', async t => {
   const f = await fixture(t);
   f.db.write(tx => enqueue(tx, randomUUID(), 'orphan', {}));
   await assert.rejects(f.backup(), /project/i);
 });
 
-test('backup rejects an artwork file without its project even when the bytes are intact', async t => {
+void test('backup rejects an artwork file without its project even when the bytes are intact', async t => {
   const f = await fixture(t);
   // Keep the physical file and its hash but detach the unused alternate from the catalog.
   f.db.write(tx => {
@@ -91,20 +92,20 @@ test('backup rejects an artwork file without its project even when the bytes are
   await assert.rejects(f.backup(), /project/i);
 });
 
-test('a malformed refinement cannot bypass validation as opaque local work', async t => {
+void test('a malformed refinement cannot bypass validation as opaque local work', async t => {
   const f = await fixture(t);
   f.db.write(tx => enqueue(tx, f.projectId, 'refine', { kind: 'refine', variantId: 'left-1' }));
   await assert.rejects(f.backup(), /payload/i);
 });
 
-test('backup rejects an approval belonging to another project', async t => {
+void test('backup rejects an approval belonging to another project', async t => {
   const f = await fixture(t);
   const other = await f.create('other');
   f.db.write(tx => enqueue(tx, f.projectId, 'foreign', { kind: 'build', approval: other.plan, references: [] }));
   await assert.rejects(f.backup(), /approval/i);
 });
 
-test('backup rejects a retry without a source job', async t => {
+void test('backup rejects a retry without a source job', async t => {
   const f = await fixture(t);
   f.db.write(tx => enqueue(tx, f.projectId, 'retry', {
     kind: 'retryElement', jobId: randomUUID(), elementId: 'left', issueId: 'test',
@@ -112,7 +113,7 @@ test('backup rejects a retry without a source job', async t => {
   await assert.rejects(f.backup(), /source job/i);
 });
 
-test('restore rechecks project references even for a point with matching hashes', async t => {
+void test('restore rechecks project references even for a point with matching hashes', async t => {
   const f = await fixture(t);
   f.db.write(tx => publishResult(tx, f.projectId, f.job.id, { kind: 'build', revisionId: f.revisionId, previews: [] }));
   f.db.write(tx => enqueue(tx, f.projectId, 'refine', {
@@ -129,7 +130,7 @@ test('restore rechecks project references even for a point with matching hashes'
     damaged.write(tx => tx.run('UPDATE job_results SET job=?', randomUUID()));
   } finally { damaged.close(); }
   await f.store.put(dbKey, path);
-  const metadata = JSON.parse(f.objects.get(marker)!.toString());
+  const metadata = z.looseObject({ sha256: z.string() }).parse(JSON.parse(f.objects.get(marker)!.toString()));
   metadata.sha256 = createHash('sha256').update(f.objects.get(dbKey)!).digest('hex');
   f.objects.set(marker, Buffer.from(JSON.stringify(metadata)));
   const target = join(f.root, 'restore');
@@ -138,7 +139,7 @@ test('restore rechecks project references even for a point with matching hashes'
   assert.deepEqual(await readdir(target), []);
 });
 
-test('recovery diagnostics discard object IDs, paths and underlying provider errors', () => {
+void test('recovery diagnostics discard object IDs, paths and underlying provider errors', () => {
   const secret = 'private-object-id';
   const missing = recoveryFailure(new MissingArtworkFile(secret));
   const damaged = recoveryFailure(new ArtworkDigestMismatch(secret));
@@ -148,7 +149,7 @@ test('recovery diagnostics discard object IDs, paths and underlying provider err
   for (const message of [missing, damaged, unexpected]) assert.ok(!message.includes(secret));
 });
 
-test('CLI distinguishes invalid configuration and occupied restore target without exposing input', async t => {
+void test('CLI distinguishes invalid configuration and occupied restore target without exposing input', async t => {
   const target = await mkdtemp(join(tmpdir(), 'scenaria-private-'));
   t.after(() => rm(target, { recursive: true, force: true }));
   await writeFile(join(target, 'occupied'), 'fixture');

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { z } from 'zod';
+import { ConfirmPlan } from '../../../../libs/scenaria/contracts/index.ts';
 import { homePreview } from '../home-preview.ts';
 
 let demo: Awaited<ReturnType<typeof homePreview>>;
@@ -283,7 +285,7 @@ test('lost create response reuses its ID, reload and reconnect replay only reads
   const commands: string[] = [];
   await page.route('**/concepts', async route => {
     if (route.request().method() !== 'POST') return route.continue();
-    commands.push(route.request().postDataJSON().requestId);
+    commands.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
     if (commands.length > 1) return route.continue();
     await route.fetch();
     await route.abort();
@@ -383,8 +385,10 @@ test('alternatives retain the prompt, exact pixels follow the opening and approv
   expect(row.concepts.current).toBeNull();
   await button(page, 'Build Scene').first().click();
   await button(page, 'Confirm build').evaluate(node => {
-    (node as HTMLButtonElement).click();
-    (node as HTMLButtonElement).click();
+    if (!(node instanceof HTMLButtonElement)) throw new Error('Expected a button');
+    node.click();
+    if (!(node instanceof HTMLButtonElement)) throw new Error('Expected a button');
+    node.click();
   });
   await expect(page.getByRole('heading', { name: 'Building scene' })).toBeVisible();
   await expect(button(page, 'Build Scene')).toHaveCount(0);
@@ -496,7 +500,7 @@ test('lost variation reply keeps the text and retries the same request only on e
   const requests: string[] = [];
   await page.route('**/jobs', async route => {
     if (route.request().method() !== 'POST') return route.continue();
-    requests.push(route.request().postDataJSON().requestId);
+    requests.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
     if (requests.length > 1) return route.continue();
     await route.fetch();
     await route.abort();
@@ -802,7 +806,7 @@ test('only explicit reconfirmation starts an available build from the frozen pla
   const commands: unknown[] = [];
   page.on('request', request => {
     if (request.url().endsWith('/confirm')) {
-      const { conceptId, source, planRevision } = request.postDataJSON();
+      const { conceptId, source, planRevision } = ConfirmPlan.parse(request.postDataJSON());
       commands.push({ conceptId, source, planRevision });
     }
   });
@@ -920,7 +924,7 @@ test('session recovery rebases a newer correction over a matching save after a l
   await page.route('**/concepts', route => disconnected ? route.abort() : route.continue());
   const writes: number[] = [];
   await page.route('**/concepts/draft', async route => {
-    writes.push(route.request().postDataJSON().plan.planRevision);
+    writes.push(z.object({ plan: z.object({ planRevision: z.number() }) }).parse(route.request().postDataJSON()).plan.planRevision);
     if (writes.length !== 1) return route.continue();
     await route.fetch();
     disconnected = true;
@@ -1050,9 +1054,9 @@ test('retry recovery keeps the newer edit after a second offline confirmation', 
   page.on('request', r => { if (r.url().endsWith('/confirm')) confirms++; });
   await page.route('**/concepts', route => offline ? route.abort() : route.continue());
   await page.route('**/concepts/draft', async route => {
-    revisions.push(route.request().postDataJSON().plan.planRevision);
+    revisions.push(z.object({ plan: z.object({ planRevision: z.number() }) }).parse(route.request().postDataJSON()).plan.planRevision);
     if (offline) return route.abort();
-    if (route.request().postDataJSON().plan.planRevision !== 1) return route.continue();
+    if (z.object({ plan: z.object({ planRevision: z.number() }) }).parse(route.request().postDataJSON()).plan.planRevision !== 1) return route.continue();
     await route.fetch();
     offline = true;
     await route.abort();
@@ -1109,7 +1113,7 @@ test('retry recovery replays one unchanged draft and confirmation ID without a s
   const requests: string[] = [];
   await page.route('**/concepts', route => offline ? route.abort() : route.continue());
   await page.route('**/confirm', route => {
-    requests.push(route.request().postDataJSON().requestId);
+    requests.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
     offline = requests.length === 1;
     return offline ? route.abort() : route.continue();
   });
@@ -1494,7 +1498,7 @@ test('direction identity keeps a newer correction when another direction fails t
   await page.route('**/concepts', route => offline ? route.abort() : route.continue());
   const attempts: string[] = [];
   await page.route('**/confirm', async route => {
-    attempts.push(route.request().postDataJSON().conceptId);
+    attempts.push(z.object({ conceptId: z.string() }).parse(route.request().postDataJSON()).conceptId);
     if (attempts.length === 1) {
       await route.fetch();
       offline = true;
@@ -1530,7 +1534,7 @@ test('direction identity reuses the same confirmation ID after alternating direc
   await expect(button(page, 'Concept 2')).toBeVisible();
   const requests: string[] = [];
   await page.route('**/confirm', route => {
-    requests.push(route.request().postDataJSON().requestId);
+    requests.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
     return requests.length < 3 ? route.abort() : route.continue();
   });
   for (const direction of [1, 2, 1]) {
@@ -1582,7 +1586,7 @@ test('direction identity recognizes an earlier timed-out save delivered during i
     await confirmBuild(page);
     await expect(button(page, 'Edit plan')).toBeVisible();
     expect(row.concepts.current!.frozen.approval.grid.opening.x).toBe(63);
-    expect(writes.map(body => JSON.parse(body).plan.planRevision)).toEqual([1, 1, 2]);
+    expect(writes.map(body => z.object({ plan: z.object({ planRevision: z.number() }) }).parse(JSON.parse(body)).plan.planRevision)).toEqual([1, 1, 2]);
   } finally {
     held.resolve();
   }
@@ -1635,7 +1639,7 @@ for (const close of [true, false]) {
         if (close) await tab.close({ runBeforeUnload: true });
         else await expect(button(tab, 'Reconnect')).toBeEnabled(writeTimeout);
         // The server still sees a valid session when the first check arrives.
-        expect((await (await check).json()).account).toBeTruthy();
+        expect(z.object({ account: z.unknown() }).parse(await (await check).json()).account).toBeTruthy();
         release.resolve();
         await expect(button(page, 'Sign in')).toBeVisible();
         expect(reloads).toBe(0);

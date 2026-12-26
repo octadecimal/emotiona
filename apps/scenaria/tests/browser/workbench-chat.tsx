@@ -10,6 +10,7 @@ import { ComparisonReceipt } from '../../../../libs/scenaria/contracts/index.ts'
 import { jobClient } from '../../../../libs/scenaria/job-client/index.ts';
 import { workbenchPage, workbenchStory } from '../workbench-fixture.ts';
 import { saffronPictures } from '../../studio/tours/pictures.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const story = workbenchStory();
 const project = { projectId: story.scene.projectId, sceneId: story.scene.sceneId, name: 'Saffron Quay' };
@@ -38,23 +39,27 @@ const client = {
     }
     return workbenchPage(rows, before);
   },
-  comparisonReadiness: async () => ({ enabled: false, eligible: [], limit: '' }),
+  comparisonReadiness: () => promiseOf(() => ({ enabled: false, eligible: [], limit: '' })),
 };
 const expire = () => stop.abort();
 const fixture = openProject({ account, project, client, signal: stop.signal, expire });
 const session = { ...fixture.session, api: {
   ...fixture.session.api,
-  open: async () => story.scene,
+  open: () => promiseOf(() => story.scene),
   // The atlas already holds all variants in both the current and archived scenes.
   compare: revisions(path => fetch(fixture.path + '/scene' + path, { signal: stop.signal })).compare,
 } };
 const controller = new SceneController(story.scene, session, () => false);
 const documentSession = { ...fixture, session, artwork: () => baseFiles,
-  image: async (id: string) => {
-    if (!baseFiles.has(id)) throw new Error('Synthetic artwork is missing: ' + id);
+  image: (id: string) => {
+    return promiseOf(() => {
+      if (!baseFiles.has(id)) throw new Error('Synthetic artwork is missing: ' + id);
+    });
   },
-  variant: async ({ id }: typeof variants[number]) => {
-    if (!baseFiles.has(id)) throw new Error('Synthetic candidate artwork is missing: ' + id);
+  variant: ({ id }: typeof variants[number]) => {
+    return promiseOf(() => {
+      if (!baseFiles.has(id)) throw new Error('Synthetic candidate artwork is missing: ' + id);
+    });
   },
 };
 const refresh = async () => {};
@@ -66,7 +71,7 @@ function Demo() {
       index === 0 ? ComparisonReceipt.parse({ ...pair, request: { ...pair.request, elementId: 'missing-layer' } }) : pair) };
     if (state !== 'interrupted' && state !== 'paused' && state !== 'running' && state !== 'failed' && state !== 'cancelled') return story.snapshot;
     return { ...story.snapshot, jobs: story.snapshot.jobs.map(job => job.id === story.snapshot.comparisons?.[3]?.members[0].jobId
-      ? { ...job, state: state as typeof job.state, result: null, warning: 'Synthetic interruption' } : job) };
+      ? { ...job, state: state, result: null, warning: 'Synthetic interruption' } : job) };
   });
   return <LiveScene {...{ account, project, client, controller, expire, snapshot, refresh }}
     document={documentSession} signal={stop.signal} offline={false} conceptId="harbor-concept"

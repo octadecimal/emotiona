@@ -135,11 +135,11 @@ function ProjectReview({ session, signal, expire, status, state, sceneUpdates, o
   }
   const error = failure && <p role="alert">Could not verify the change. Check the latest project state before trying again.</p>;
   const editPlan = current?.canEdit && !session.generationDisabled ? <>
-    <Button disabled={busy} onClick={() => run(async () => {
+    <Button disabled={busy} onClick={() => { void run(async () => {
       // Another tab may have approved this direction while we were editing it.
       // Let the refreshed revision expose any conflict with the local correction.
       await read(base + '/edit', Draft, signal, csrf, { approvalId: current.frozen.approval.approvalId });
-    }, 'edit plan')}>Edit plan</Button>
+    }, 'edit plan'); }}>Edit plan</Button>
     {failure === 'edit plan' && error}
   </> : null;
   const projectInfo = (action: ReactNode, includeComparisons = true) => <div className="project-info">
@@ -163,7 +163,7 @@ function ProjectReview({ session, signal, expire, status, state, sceneUpdates, o
       .map(job => <JobStatus key={job.id} job={job} busy={busy || offline || !!session.generationDisabled}
         conceptProgress={liveProgress?.find(update => update.jobId === job.id && update.attempt === job.attempt)}
         production={!!current?.job || snapshot.jobs.some(j => j.result?.kind === 'build')}
-        control={(job, action) => run(() => controlJob(client, job, action))} />)}
+        control={(job, action) => { void run(() => controlJob(client, job, action)); }} />)}
   </div>;
 
   if (current?.job || snapshot.jobs.some(job => job.result?.kind === 'build') ||
@@ -190,7 +190,7 @@ function ProjectReview({ session, signal, expire, status, state, sceneUpdates, o
       {info}
       <div className="chat-content">{chat}</div>
       {['failed', 'blocked', 'cancelled'].includes(snapshot.jobs.at(-1)?.state ?? '') &&
-        <Button disabled={busy || session.generationDisabled} onClick={() => explore('', '')}>Generate again</Button>}
+        <Button disabled={busy || session.generationDisabled} onClick={() => { void explore('', ''); }}>Generate again</Button>}
     </div>
   </Frame>;
 

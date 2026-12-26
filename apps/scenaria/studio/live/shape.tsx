@@ -134,7 +134,8 @@ function paintRoom(ctx: CanvasRenderingContext2D, into: Region, { room: found, i
     const bounds = outlineBounds(limits.alpha, room);
     const left = bounds ? bounds.x : room.width, right = bounds ? room.width - bounds.x - bounds.width : room.width;
     const y = room.y + 16 * px;
-    const names = [left, right].map(space => space > 0 ? space + ' px of room' : 'No room left') as [string, string];
+  const name = (space: number) => space > 0 ? space + ' px of room' : 'No room left';
+  const names: [string, string] = [name(left), name(right)];
     text(names[0], room.x + 6 * px, y, 'left', left > 0 ? '#d3c8bf' : '#ffd166');
     // A narrow room has no space for both counts on one line.
     const crowded = ctx.measureText(names[0]).width + ctx.measureText(names[1]).width + 24 * px > room.width;
@@ -379,7 +380,6 @@ export function useShapeStep({ scene, files, drawings, load, paint, ready, runni
     close();
     changed(step.elementId);
     // Only the change itself closes the drawing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stale]);
   // Keyboard focus follows the step: to its tools when it opens, and to Cancel while it is painted.
   // It moves as they appear, so a tour that opened the step knows when to take it back.
@@ -569,7 +569,7 @@ export function useShapeStep({ scene, files, drawings, load, paint, ready, runni
         onChange={event => setShowOriginal(event.target.checked)} />Show the original on the canvas</label>
       <p className="shape-warning">The whole prop is painted again, so small details can shift. The original is kept.</p>
       <Button {...tour('paint')} tone="primary" disabled={!count || !ready || sending} aria-busy={sending} aria-describedby="shape-why"
-        onClick={() => send()}>Paint from drawing</Button>
+        onClick={() => { void send(); }}>Paint from drawing</Button>
       <p className="shape-quiet" id="shape-why">{sending ? 'Sending your drawing…' : !count ? 'Nothing is drawn yet. Change the outline first.'
         : count + (count === 1 ? ' change' : ' changes') + ' drawn. Takes about 20 seconds.'}</p>
       <div className="scene-row">

@@ -214,7 +214,7 @@ function areaOf(marked: Uint8Array, changed: Uint8Array, size: Dimensions) {
       if (painted.rest[i] || rest[i]) leaks = true;
       if (!depth[i] || seen[i]) return false;
       part.push(i);
-      deepest = Math.max(deepest, depth[i]!);
+      deepest = Math.max(deepest, depth[i]);
       return !!(seen[i] = 1);
     });
     let near = 0, far = 0;

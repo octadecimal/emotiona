@@ -10,7 +10,8 @@ export function Comparison({ label, before, after, value, onChange }: {
 }) {
   const id = useId();
   const frame = useRef<HTMLDivElement>(null);
-  return <div className="ember-comparison" ref={frame} style={{ '--split': `${value}%` } as CSSProperties}>
+  const style: CSSProperties & { '--split': string } = { '--split': `${value}%` };
+  return <div className="ember-comparison" ref={frame} style={style}>
     <div id={id} className="ember-comparison-layers">
       <div className="ember-comparison-before">{before}</div>
       <div className="ember-comparison-after">{after}</div>

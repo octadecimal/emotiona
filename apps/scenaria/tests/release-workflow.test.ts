@@ -131,15 +131,14 @@ export function parseDeployGuard(workflowSource: string): GuardClause[] {
     EXPECTED_PATHS.length,
     `Expected ${EXPECTED_PATHS.length} &&-joined comparisons, got ${rawClauses.length}`,
   );
-  const expected = new Set<string>(EXPECTED_PATHS);
   const seen = new Set<string>();
   return rawClauses.map(raw => {
     const match = CLAUSE_PATTERN.exec(raw.trim());
     assert.ok(match, `Unsupported clause in deploy_scenaria.if: ${raw.trim()}`);
-    const path = match[1]!;
-    assert.ok(expected.has(path) && !seen.has(path), `Unexpected or duplicate path: ${path}`);
+    const path = EXPECTED_PATHS.find(expected => expected === match[1]);
+    assert.ok(path && !seen.has(path), `Unexpected or duplicate path: ${path}`);
     seen.add(path);
-    return { path: path as GuardPath, literal: match[2]! };
+    return { path, literal: match[2]! };
   });
 }
 
@@ -196,7 +195,7 @@ export function evaluateDeployGuard(
   );
 }
 
-test('deploy_scenaria workflow guard allows only enabled main pushes on octadecimal/slotbench after green checks', () => {
+void test('deploy_scenaria workflow guard allows only enabled main pushes on octadecimal/slotbench after green checks', () => {
   const workflow = readWorkflow();
   assert.equal(evaluateDeployGuard({}, workflow), true);
 
@@ -235,7 +234,7 @@ test('deploy_scenaria workflow guard allows only enabled main pushes on octadeci
   }
 });
 
-test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type comparisons, and extra operators', () => {
+void test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type comparisons, and extra operators', () => {
   const normalized = readWorkflow().replaceAll('\r\n', '\n');
   const body = [
     '      !cancelled() &&',
@@ -275,7 +274,7 @@ test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type com
   }
 });
 
-test('deploy_scenaria deploys only the stored artifact of its own run, after it looks for a later live commit', () => {
+void test('deploy_scenaria deploys only the stored artifact of its own run, after it looks for a later live commit', () => {
   const job = readWorkflow().replaceAll('\r\n', '\n').split('\n  deploy_scenaria:\n')[1]!.split(/\n {2}\S/)[0]!;
   assert.match(job, /^ {4}needs: \[check, scenaria, scenaria_build, scenaria_browser, scenaria_release, scenaria_recovery\]$/m);
   assert.match(job, /^ {4}environment: scenaria-dev$/m);

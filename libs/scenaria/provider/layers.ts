@@ -29,6 +29,11 @@ function reject(message: string): never {
   throw new ProviderError('failed', message);
 }
 
+// Match the async finishers' promise contract, including rejection on invalid pixels.
+function finishSynchronously<T>(finish: (pixels: Uint8Array) => T) {
+  return (pixels: Uint8Array): Promise<T> => new Promise(resolve => resolve(finish(pixels)));
+}
+
 export class InvalidLayerArtwork extends ProviderError {
   constructor() { super('failed', 'Missing or damaged layer artwork'); }
 }
@@ -93,7 +98,7 @@ export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerR
     const bytes = await sharp(source, { raw: { ...size, channels: 4 } }).png().toBuffer();
     return {
       workflow, graph, output: '8', size, upload: { image, bytes },
-      async finish(painted: Uint8Array) {
+      finish: finishSynchronously(painted => {
         const area = findReelArea(source, painted, size, key);
         if (!area.mask) throw new ReelAreaRefused(area.refusal, area.message, painted);
         const rgba = new Uint8Array(source.length).fill(255);
@@ -103,21 +108,21 @@ export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerR
           provenance: { ...base, operation, seed, settings: { ...settings, keyColor: key.name, prompt }, processing },
           variant: undefined,
         };
-      },
+      }),
     };
   }
   if (operation.kind === 'inpaint' && processing === 'scenery-v1') {
     const graph = entry.graph({ seed, dimensions: size, model, settings, prompt: operation.prompt }, prefix);
     return {
       workflow, graph, output: '8', size, upload: undefined,
-      async finish(rgba: Uint8Array) {
+      finish: finishSynchronously(rgba => {
         if (rgba.some((v, i) => i % 4 === 3 && v !== 255)) reject('Expected opaque scenery');
         return {
           result: OperationResult.parse({ ...base, dimensions: size, rgba }),
           provenance: { ...base, operation, seed, settings, processing },
           variant: undefined,
         };
-      },
+      }),
     };
   }
   if (operation.kind !== 'inpaint') {
@@ -223,7 +228,7 @@ export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerR
   const graph = entry.graph({ seed, dimensions: size, model, settings, prompt: operation.prompt }, prefix);
   return {
     workflow, graph, output: '8', size, upload: { image, bytes },
-    async finish(rgba: Uint8Array) {
+    finish: finishSynchronously(rgba => {
       const plate = boundary ? boundaryPlate(boundary, rgba, size, operation.regions)
         : repairFlatRegions(rgba, size, operation.regions);
       const { pixels, ...inspection } = plate;
@@ -233,6 +238,6 @@ export async function prepareLayer(raw: unknown, prefix: string, resolve: LayerR
           ...(approved && { approvedOpening: approved, preservedInterior: interior ?? null }) }, processing },
         variant: undefined,
       };
-    },
+    }),
   };
 }

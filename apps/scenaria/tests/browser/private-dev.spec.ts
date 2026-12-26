@@ -3,8 +3,8 @@ import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from '@node-rs/argon2';
+import { z } from 'zod';
 import { expect, test, type Page } from '@playwright/test';
-import type { createApi as CreateApi } from '../../api/http.ts';
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount } from '../../../../libs/scenaria/projects/index.ts';
 import { initialize } from '../../../../libs/scenaria/revisions/index.ts';
@@ -12,8 +12,7 @@ import { freePort } from '../journey-preview.ts';
 import { seedArtwork } from '../revision-fixture.ts';
 
 async function privateDevFixture(privateDevGenerationUser?: string) {
-  const apiModule = new URL('../../dist/node/apps/scenaria/api/http.js', import.meta.url);
-  const { createApi } = await import(apiModule.href) as { createApi: typeof CreateApi };
+  const { createApi } = await import('../../dist/node/apps/scenaria/api/http.js');
   const port = await freePort();
   const origin = 'http://127.0.0.1:' + port;
   const root = await mkdtemp(join(tmpdir(), 'scenaria-dev-browser-'));
@@ -99,21 +98,26 @@ test('packaged private dev serves Scenaria icons under its content security poli
 
     const manifest = await page.locator('link[rel="manifest"]').evaluate(async (link: HTMLLinkElement) => {
       const response = await fetch(link.href);
+      const data: unknown = await response.json();
       return {
         type: response.headers.get('content-type'),
         url: response.url,
-        data: await response.json() as { icons: { src: string }[] },
+        data,
       };
     });
+    const data = z.object({
+      name: z.string(), short_name: z.string(), start_url: z.string(), display: z.string(),
+      icons: z.array(z.object({ src: z.string() })),
+    }).parse(manifest.data);
     expect(manifest.type).toContain('application/manifest+json');
-    expect(manifest.data).toMatchObject({
+    expect(data).toMatchObject({
       name: 'Scenaria', short_name: 'Scenaria', start_url: '/', display: 'standalone',
     });
     const iconLinks = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
-      .evaluateAll(links => links.map(link => (link as HTMLLinkElement).href));
+      .evaluateAll(links => links.map(link => { if (!(link instanceof HTMLLinkElement)) throw new Error('Expected a link'); return link.href; }));
     expect(iconLinks).toHaveLength(3);
-    expect(manifest.data.icons).toHaveLength(3);
-    const iconUrls = [...iconLinks, ...manifest.data.icons.map(icon => new URL(icon.src, manifest.url).href)];
+    expect(data.icons).toHaveLength(3);
+    const iconUrls = [...iconLinks, ...data.icons.map(icon => new URL(icon.src, manifest.url).href)];
     for (const url of iconUrls) {
       expect(new URL(url).origin).toBe(fixture.origin);
       const response = await page.request.get(url);
@@ -136,7 +140,7 @@ test('packaged private dev plays the sign-in carousel under its content security
   try {
     await page.addInitScript(() => {
       const blocked: string[] = [];
-      Object.assign(window, { blocked });
+      window.scenariaTestBlocked = blocked;
       document.addEventListener('securitypolicyviolation', event => {
         // Zod probes for eval in the shared contracts and handles the refusal.
         if (event.blockedURI === 'eval' && !event.sourceFile.includes('SignIn')) return;
@@ -162,7 +166,7 @@ test('packaged private dev plays the sign-in carousel under its content security
     const delays = await page.locator('.scn-composer i').evaluateAll(letters =>
       new Set(letters.map(letter => getComputedStyle(letter).animationDelay)).size);
     expect(delays).toBeGreaterThan(50);
-    expect(await page.evaluate(() => (window as unknown as { blocked: string[] }).blocked)).toEqual([]);
+    expect(await page.evaluate(() => window.scenariaTestBlocked)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await release(page);
@@ -176,7 +180,7 @@ test('packaged private dev plays a tour under its content security policy, even 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(() => {
       const blocked: string[] = [];
-      Object.assign(window, { blocked });
+      window.scenariaTestBlocked = blocked;
       document.addEventListener('securitypolicyviolation', event =>
         blocked.push([event.violatedDirective, event.blockedURI, event.sourceFile].join(' ')));
     });
@@ -190,7 +194,7 @@ test('packaged private dev plays a tour under its content security policy, even 
     page.on('pageerror', error => errors.push(error.message));
     await button('Tours').click();
     // Zod has already probed for eval, so from here even that is a violation.
-    await page.evaluate(() => { (window as unknown as { blocked: string[] }).blocked.length = 0; });
+    await page.evaluate(() => { window.scenariaTestBlocked.length = 0; });
     const limit = 'Generation is off for your account, so you can only watch this for now.';
     await expect(page.getByRole('button', { name: /^Redesign a prop/ })).toContainText(limit);
     await page.getByRole('button', { name: /^Redesign a prop/ }).click();
@@ -202,7 +206,7 @@ test('packaged private dev plays a tour under its content security policy, even 
     }
     await expect(button('Try it in this sample')).toBeVisible();
     await expect(page.getByLabel('Artwork variant')).toHaveValue('sample-job-1-result');
-    expect(await page.evaluate(() => (window as unknown as { blocked: string[] }).blocked)).toEqual([]);
+    expect(await page.evaluate(() => window.scenariaTestBlocked)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await release(page);

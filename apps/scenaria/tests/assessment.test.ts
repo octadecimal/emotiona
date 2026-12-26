@@ -27,7 +27,7 @@ function paint(target: ReturnType<typeof image>, region: Region, color: number[]
 const clear = [0, 0, 0, 0];
 const gold = [255, 190, 35, 255];
 const concept = image('painting');
-test('checks frame alpha against the registered opening and centers the pivot', () => {
+void test('checks frame alpha against the registered opening and centers the pivot', () => {
   const frame = image('frame-1', frameCrop.output);
   const fit = assessFrame({ crop: frameCrop, frame, grid });
   assert.deepEqual(fit.findings, []);
@@ -38,7 +38,7 @@ test('checks frame alpha against the registered opening and centers the pivot', 
   assert.deepEqual(blocked[0]?.region, { x: 100, y: 110, width: 40, height: 40 });
 });
 
-test('a clear opening with only one corner left needs review on all four rails', () => {
+void test('a clear opening with only one corner left needs review on all four rails', () => {
   const frame = image('frame-1', frameCrop.output);
   frame.rgba.fill(0);
   paint(frame, { x: 0, y: 0, width: 1, height: 1 }, gold);
@@ -55,7 +55,7 @@ test('a clear opening with only one corner left needs review on all four rails',
   }
 });
 
-test('checks just the lost side of an asymmetric frame and still blocks cell obstructions', () => {
+void test('checks just the lost side of an asymmetric frame and still blocks cell obstructions', () => {
   const region = { x: 87, y: 11, width: 157, height: 156 };
   const opening = { x: 121, y: 32, width: 103, height: 110 };
   const output = { width: region.width, height: region.height };
@@ -70,7 +70,7 @@ test('checks just the lost side of an asymmetric frame and still blocks cell obs
   assert.equal(fit().findings[0]?.category, 'blocked-cell');
 });
 
-test('thin rails, short gaps and sparse decoration over a plain field stay usable', () => {
+void test('thin rails, short gaps and sparse decoration over a plain field stay usable', () => {
   const frame = image('frame-1', frameCrop.output);
   const fit = (original = concept) => assessFrame({ crop: frameCrop, grid, frame, concept: original });
   paint(frame, { x: 0, y: 0, width: 216, height: 8 }, clear);
@@ -85,7 +85,7 @@ test('thin rails, short gaps and sparse decoration over a plain field stay usabl
   assert.deepEqual(fit(sparse).findings, []);
 });
 
-test('isolates an offset smooth fill within patterned scenery, including the opening', () => {
+void test('isolates an offset smooth fill within patterned scenery, including the opening', () => {
   const plate = image('plate-1');
   const frame = { region: frameCrop.region, opening: grid.opening };
   const check = (candidate = plate) => assessPlate({ source, concept, plate: candidate, frame, occluded: [] })
@@ -117,7 +117,7 @@ test('isolates an offset smooth fill within patterned scenery, including the ope
   assert.deepEqual(check(), []); // a smooth sky over textured ground
 });
 
-test('a second scale distinguishes a boxed repair from a rounded pool of light', () => {
+void test('a second scale distinguishes a boxed repair from a rounded pool of light', () => {
   const size = { width: 704, height: 512 };
   const plate = { dimensions: size, rgba: new Uint8Array(size.width * size.height * 4) };
   const region = { x: 180, y: 80, width: 358, height: 347 };
@@ -134,7 +134,7 @@ test('a second scale distinguishes a boxed repair from a rounded pool of light',
   assert.equal(check().length, 1);
 });
 
-test('prioritizes a hole and blocked grid over cosmetic or uncertain findings', () => {
+void test('prioritizes a hole and blocked grid over cosmetic or uncertain findings', () => {
   const plate = image('plate-1');
   const hole = { x: 90, y: 20, width: 3, height: 4 };
   paint(plate, hole, clear);
@@ -150,7 +150,7 @@ test('prioritizes a hole and blocked grid over cosmetic or uncertain findings', 
   assert.equal(findings[1]?.action, 'regenerate');
 });
 
-test('checks repaired boundaries and copied silhouettes but always defers hidden content', () => {
+void test('checks repaired boundaries and copied silhouettes but always defers hidden content', () => {
   const plate = image('plate-1');
   const input = { source, concept, plate, occluded: [crop.region] };
   assert.deepEqual(assessPlate({ ...input, occluded: [] }), []);
@@ -163,7 +163,7 @@ test('checks repaired boundaries and copied silhouettes but always defers hidden
   assert.ok(assessPlate(input).some(f => f.category === 'seam'));
 });
 
-test('opening contours are independent of both frame rims', () => {
+void test('opening contours are independent of both frame rims', () => {
   const frame = { region: frameCrop.region, opening: grid.opening };
   const original = image('plate-1');
   const base = [30, 60, 90, 255];
@@ -185,7 +185,7 @@ test('opening contours are independent of both frame rims', () => {
   assert.equal(findings[1]?.action, 'review');
 });
 
-test('a tight crop still checks the subject boundary and ignores reversed contrast', () => {
+void test('a tight crop still checks the subject boundary and ignores reversed contrast', () => {
   const region = { x: 10, y: 20, width: 8, height: 12 };
   const original = image('plate-1'), shifted = image('plate-1');
   paint(original, { x: 0, y: 0, ...source }, [10, 20, 30, 255]);
@@ -200,7 +200,7 @@ test('a tight crop still checks the subject boundary and ignores reversed contra
   assert.equal(check(), undefined);
 });
 
-test('a consistent gain and offset preserve contour direction even below the original edge threshold', () => {
+void test('a consistent gain and offset preserve contour direction even below the original edge threshold', () => {
   const region = { x: 10, y: 20, width: 8, height: 12 };
   const original = image('plate-1'), shifted = image('plate-1');
   paint(original, { x: 0, y: 0, ...source }, [30, 20, 10, 255]);
@@ -210,7 +210,7 @@ test('a consistent gain and offset preserve contour direction even below the ori
   assert.deepEqual(findings.find(f => f.category === 'residual')?.evidence, { pixels: 40, edgePixels: 40 });
 });
 
-test('unavailable or misregistered evidence requests Compare and Retry', () => {
+void test('unavailable or misregistered evidence requests Compare and Retry', () => {
   const frame = image('frame-1', frameCrop.output);
   for (const findings of [
     assessPlate({ source, concept, plate: null, occluded: [] }),
@@ -224,7 +224,7 @@ test('unavailable or misregistered evidence requests Compare and Retry', () => {
   }
 });
 
-test('rejects unsafe decision payloads and invalid action combinations', () => {
+void test('rejects unsafe decision payloads and invalid action combinations', () => {
   const frame = image('frame-1', frameCrop.output);
   paint(frame, { x: 20, y: 20, width: 4, height: 4 }, gold);
   const [decision] = assessFrame({ crop: frameCrop, frame, grid }).findings;
@@ -236,7 +236,7 @@ test('rejects unsafe decision payloads and invalid action combinations', () => {
   }
 });
 
-test('maps a scaled, off-center opening and refuses an absent frame', () => {
+void test('maps a scaled, off-center opening and refuses an absent frame', () => {
   const output = { width: 120, height: 80 };
   const scaled = { source, region: { x: 36, y: 10, width: 240, height: 160 }, output };
   const frame = { dimensions: output, rgba: new Uint8Array(output.width * output.height * 4) };
@@ -249,7 +249,7 @@ test('maps a scaled, off-center opening and refuses an absent frame', () => {
   assert.deepEqual(result.findings.map(f => f.region), [{ x: 220, y: 70, width: 40, height: 40 }]);
 });
 
-test('fragmented plate damage blocks assembly without recommending a whole-image repaint', () => {
+void test('fragmented plate damage blocks assembly without recommending a whole-image repaint', () => {
   const plate = image('plate-1');
   for (let x = 0; x < 100; x += 2) paint(plate, { x, y: 0, width: 1, height: 1 }, clear);
   const issues = assessPlate({ source, concept, plate, occluded: [] });
@@ -277,7 +277,7 @@ function resizedFrame(width: number, height: number) {
 }
 
 for (const [width, height] of [[100, 63], [256, 161], [512, 322], [1024, 645]] as const) {
-  test(`ignores fractional rim coverage but detects the first interior pixel at ${width}x${height}`, () => {
+  void test(`ignores fractional rim coverage but detects the first interior pixel at ${width}x${height}`, () => {
     const frame = resizedFrame(width, height);
     const input = { frame, grid, crop: { ...frameCrop, output: frame.dimensions } };
     assert.deepEqual(assessFrame(input).findings, []);
@@ -286,7 +286,7 @@ for (const [width, height] of [[100, 63], [256, 161], [512, 322], [1024, 645]] a
   });
 }
 
-test('preserves straddling interior cell pixels and defers undersampled openings', () => {
+void test('preserves straddling interior cell pixels and defers undersampled openings', () => {
   const frame = resizedFrame(100, 63);
   paint(frame, { x: 22, y: 10, width: 1, height: 1 }, gold);
   const result = assessFrame({ frame, grid, crop: { ...frameCrop, output: frame.dimensions } });
@@ -297,7 +297,7 @@ test('preserves straddling interior cell pixels and defers undersampled openings
   assert.equal(small.findings[0]?.action, 'review');
 });
 
-test('uses fractional source cell boundaries when the opening is not evenly divisible', () => {
+void test('uses fractional source cell boundaries when the opening is not evenly divisible', () => {
   const frame = image('frame-1', frameCrop.output);
   const uneven = { ...grid, opening: { ...grid.opening, width: 199 } };
   // The first boundary is at 99.8 in source pixels, inside pixel 99.
@@ -310,8 +310,8 @@ test('uses fractional source cell boundaries when the opening is not evenly divi
 });
 
 for (const [width, height] of [[100, 63], [432, 272], [512, 322], [1024, 645]] as const) {
-  test(`Lanczos rim alpha at ${width}x${height} cannot trigger frame regeneration`, async () => {
-    const rgba = await sharp(images.get('frame-1')!, { raw: { ...frameCrop.output, channels: 4 } })
+  void test(`Lanczos rim alpha at ${width}x${height} cannot trigger frame regeneration`, async () => {
+    const rgba = await sharp(images.get('frame-1'), { raw: { ...frameCrop.output, channels: 4 } })
       .resize(width, height, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer();
     const output = { width, height };
     const input = { frame: { dimensions: output, rgba }, grid, crop: { ...frameCrop, output } };
@@ -325,7 +325,7 @@ for (const [width, height] of [[100, 63], [432, 272], [512, 322], [1024, 645]] a
   });
 }
 
-test('ambiguous rim evidence counts an interpolated pixel shared by two cells once', () => {
+void test('ambiguous rim evidence counts an interpolated pixel shared by two cells once', () => {
   const frame = resizedFrame(100, 63);
   paint(frame, { x: 22, y: 4, width: 1, height: 1 }, [240, 200, 120, 10]);
   const [issue] = assessFrame({ frame, grid, crop: { ...frameCrop, output: frame.dimensions } }).findings;

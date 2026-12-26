@@ -185,16 +185,18 @@ test('concept review covers the painting and clips the reels to a mask alike', a
 });
 
 type Frame = { start: number; end: number };
+declare global { interface Window { scenariaTestFrames: Frame[] } }
 /** Make every frame that draws hold up the page for 120 ms, as a computer without a graphics card can. */
 async function slowFrames(page: Page) {
   await page.addInitScript(() => {
     const frames: Frame[] = [];
-    Object.assign(window, { frames });
+    window.scenariaTestFrames = frames;
     let drew = false;
-    const draw = WebGL2RenderingContext.prototype.drawElements;
+    const draw: unknown = Reflect.get(WebGL2RenderingContext.prototype, 'drawElements');
+    if (typeof draw !== 'function') throw new Error('Expected a native WebGL method');
     WebGL2RenderingContext.prototype.drawElements = function (...values) {
       drew = true;
-      draw.apply(this, values);
+      Reflect.apply(draw, this, values);
     };
     const request = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => request(time => {
@@ -206,7 +208,7 @@ async function slowFrames(page: Page) {
       frames.push({ start, end: performance.now() });
     });
   });
-  return () => page.evaluate(() => (window as unknown as { frames: Frame[] }).frames);
+  return () => page.evaluate(() => window.scenariaTestFrames);
 }
 
 test('Spin turns the reels, Stop brings them to rest, and nothing is edited', async ({ page }) => {

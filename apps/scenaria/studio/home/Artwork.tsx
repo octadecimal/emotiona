@@ -13,7 +13,7 @@ export async function artwork(url: string, projectPath: string, signal: AbortSig
     if (!(error instanceof JobHttpError) || error.status !== 404) throw error;
     // The files endpoint conceals both absent images and private projects behind a 404.
     await read(projectPath, Project, signal);
-    throw new Error('Missing artwork');
+    throw new Error('Missing artwork', { cause: error });
   }
 }
 

@@ -299,10 +299,14 @@ export function artworkStore(db: ReturnType<typeof openDatabase>, directory: str
   }
 
   async function abandon(folder: string, batch: string, error: unknown): Promise<never> {
+    let cleanup: { failure: unknown } | undefined;
     try {
       await quarantine(folder, batch);
     } catch (secondary) {
-      throw new AggregateError([error, secondary], 'Artwork publication and quarantine failed', { cause: error });
+      cleanup = { failure: secondary };
+    }
+    if (cleanup) {
+      throw new AggregateError([error, cleanup.failure], 'Artwork publication and quarantine failed', { cause: error });
     }
     throw error;
   }

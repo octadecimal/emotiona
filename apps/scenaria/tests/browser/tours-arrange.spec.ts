@@ -37,10 +37,10 @@ async function start(page: Page) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.evaluate(() => {
     const clicks: string[] = [];
-    Object.assign(window, { clicks });
+    window.tourArrangeClicks = clicks;
     addEventListener('click', ({ isTrusted, target }) => {
       const control = !isTrusted && target instanceof Element && target.closest('.tour-stage button');
-      if (control) clicks.push(control.getAttribute('aria-label') ?? control.textContent!);
+      if (control) clicks.push(control.getAttribute('aria-label') ?? control.textContent);
     }, true);
   });
   const kept = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
@@ -54,7 +54,7 @@ async function start(page: Page) {
     expect(errors).toEqual([]);
     expect(requests.filter(request => !/^GET \/(assets\/|session$)/.test(request))).toEqual([]);
     expect(await kept()).toBe(before);
-    return page.evaluate(() => (window as unknown as { clicks: string[] }).clicks);
+    return page.evaluate(() => window.tourArrangeClicks);
   };
 }
 

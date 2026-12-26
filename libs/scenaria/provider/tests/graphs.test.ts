@@ -4,12 +4,13 @@ import sharp from 'sharp';
 import { prepareLayer } from '../layers.ts';
 import { prepareUploadedLayer } from './upload.ts';
 import { selectLayerWorkflow, selectRepairWorkflow } from '../index.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 128, height: 128 };
 const region = { x: 0, y: 0, ...dimensions };
 const source = new Uint8Array(128 * 128 * 4).fill(255);
 const prior = { sourceId: 'art', maskId: 'old', region, alpha: new Uint8Array(128 * 128) };
-const resolve = async () => ({ source, prior });
+const resolve = () => promiseOf(() => ({ source, prior }));
 const common = { sourceId: 'art', dimensions };
 const node = (class_type: string, inputs: object) => ({ class_type, inputs });
 const load = node('LoadImage', { image: 'proof.png' });
@@ -24,7 +25,7 @@ async function graph(workflow: ReturnType<typeof selectLayerWorkflow>, operation
   return (await prepareLayer(input, 'proof', resolve, new AbortController().signal)).graph;
 }
 
-test('segmentation and refinement preserve coverage polarity throughout the graph', async () => {
+void test('segmentation and refinement preserve coverage polarity throughout the graph', async () => {
   assert.deepEqual(await graph(selectLayerWorkflow('extract'), { ...common, kind: 'extract', region }), {
     1: load, 2: segment('1'), 7: node('MaskToImage', { mask: ['2', 1] }), 8: save('7'),
   });
@@ -40,7 +41,7 @@ test('segmentation and refinement preserve coverage polarity throughout the grap
   });
 });
 
-test('reference graphs pin the mask connection, sampler and output alpha', async () => {
+void test('reference graphs pin the mask connection, sampler and output alpha', async () => {
   const flux = {
     1: node('CheckpointLoaderSimple', { ckpt_name: 'flux1-dev-fp8.safetensors' }),
     2: node('CLIPTextEncode', { clip: ['1', 1], text: 'sunrise' }),
@@ -68,7 +69,7 @@ test('reference graphs pin the mask connection, sampler and output alpha', async
   });
 });
 
-test('full-color and desaturated repairs select their intended input colors, prompts and samplers', async () => {
+void test('full-color and desaturated repairs select their intended input colors, prompts and samplers', async () => {
   const old = { id: 'flux-variant', version: 'v1' };
   const current = { ...old, version: 'v2' };
   assert.deepEqual(selectLayerWorkflow('regenerate', old), old);
@@ -80,7 +81,7 @@ test('full-color and desaturated repairs select their intended input colors, pro
   for (let i = 0; i < painting.length; i += 4) painting.set([230, 80, 45], i);
   for (const workflow of [old, current]) {
     const job = await prepareUploadedLayer({ requestId: 'sample', workflow, operation, seed: 29 }, 'proof',
-      async () => ({ source: painting }), new AbortController().signal);
+      () => promiseOf(() => ({ source: painting })), new AbortController().signal);
     const rgb = await sharp(job.upload.bytes).removeAlpha().raw().toBuffer();
     const legacy = workflow === old;
     const reference = await graph(old, operation);

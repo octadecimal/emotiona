@@ -20,7 +20,7 @@ function rows(top: number, bottom: number) {
 }
 const reelSprites = (sprites: Sprite[]) => sprites.filter(sprite => sprite.kind === 'reels');
 
-test('existing scenes keep their pictures from before reel masks, pixel for pixel', async () => {
+void test('existing scenes keep their pictures from before reel masks, pixel for pixel', async () => {
   const flat = scene();
   const moved = scene(true);
   moved.layouts.landscape.safeArea = { x: 10, y: 5, width: 300, height: 170 };
@@ -38,7 +38,7 @@ test('existing scenes keep their pictures from before reel masks, pixel for pixe
     'e0a594e62f475d0ab0abf74e7f25616770f2deeb9f66aae981e68bb1e0441c85');
 });
 
-test('a reel is a loop: its cells, then symbols in the provisional order', () => {
+void test('a reel is a loop: its cells, then symbols in the provisional order', () => {
   const symbol = (offset: number, slot: number) => {
     const y = 20 + 20 * slot;
     return gridSprites(grid, size, 'reels', offset).find(sprite => sprite.transform.tx === 10 && sprite.transform.ty === y)?.imageId;
@@ -56,7 +56,7 @@ test('a reel is a loop: its cells, then symbols in the provisional order', () =>
   assert.deepEqual(gridSprites(grid, size, 'reels').slice(0, 6).map(sprite => sprite.imageId), grid.symbols);
 });
 
-test('a scene without a reel mask spins inside its opening and moves with its reels', () => {
+void test('a scene without a reel mask spins inside its opening and moves with its reels', () => {
   const doc = scene();
   Object.assign(doc.layouts.landscape.placements.reels!, { position: { x: 5, y: -4 }, scaleY: 0.9 });
   const reels = (offset: number) => composite(approval.source, reelSprites(drawScene(doc, offset).sprites), new Map());
@@ -77,7 +77,7 @@ test('a scene without a reel mask spins inside its opening and moves with its re
 });
 
 for (const kind of ['curved', 'ornate'] as SlotEdge[]) {
-  test(`a ${kind} frame's inner edge alone cuts the symbols at every tenth of a cell`, async () => {
+  void test(`a ${kind} frame's inner edge alone cuts the symbols at every tenth of a cell`, async () => {
     const mask = await slotMask(kind);
     const { grid } = slotScene();
     for (let tenth = 0; tenth < 10; tenth++) {
@@ -89,7 +89,7 @@ for (const kind of ['curved', 'ornate'] as SlotEdge[]) {
     }
   });
 
-  test(`the worker draws a ${kind} slot screen with its symbols inside the mask only`, async () => {
+  void test(`the worker draws a ${kind} slot screen with its symbols inside the mask only`, async () => {
     const pictures = await slotPictures(kind);
     const images = slotImages(pictures);
     const doc = slotScene();
@@ -110,7 +110,7 @@ for (const kind of ['curved', 'ornate'] as SlotEdge[]) {
   });
 }
 
-test('the check fails a rectangle that stops short of the mask', () => {
+void test('the check fails a rectangle that stops short of the mask', () => {
   const mask = rows(8, 90);
   assert.equal(checkReels({ grid, size, mask }).passes, true);
   const { opening: { x, y, width, height } } = grid;
@@ -122,7 +122,7 @@ test('the check fails a rectangle that stops short of the mask', () => {
   assert.deepEqual(result.missing, [0, 1].flatMap(reel => [{ reel, side: 'above' }, { reel, side: 'below' }]));
 });
 
-test('the check fails symbols outside the mask', () => {
+void test('the check fails symbols outside the mask', () => {
   const loose = gridSprites(grid, size, 'reels').map(sprite => {
     delete sprite.clip;
     return sprite;
@@ -136,7 +136,7 @@ test('the check fails symbols outside the mask', () => {
   assert.equal(result.passes, false);
 });
 
-test('empty space around a symbol outside the mask is not a leak', () => {
+void test('empty space around a symbol outside the mask is not a leak', () => {
   // A sun's artwork stays 3 px clear of its 32 px cell on every side.
   const size = { width: 32, height: 32 };
   const one = { opening: { x: 0, y: 0, ...size }, columns: 1, rows: 1, symbols: ['sun'], maskId: 'mask' };
@@ -154,7 +154,7 @@ test('empty space around a symbol outside the mask is not a leak', () => {
   assert.equal(result.passes, true);
 });
 
-test('a soft edge lets through no more of a symbol than its coverage', () => {
+void test('a soft edge lets through no more of a symbol than its coverage', () => {
   const mask = rows(8, 92);
   mask.fill(128, 14 * size.width, 15 * size.width);
   assert.equal(checkReels({ grid, size, mask }).outside, 0);
@@ -164,7 +164,7 @@ test('a soft edge lets through no more of a symbol than its coverage', () => {
   assert.ok(checkReels({ grid, size, mask, sprites: hard }).outside > 0);
 });
 
-test('a reel fails when its symbol past the grid is not drawn, and only reports empty space', () => {
+void test('a reel fails when its symbol past the grid is not drawn, and only reports empty space', () => {
   // Tiles reach the mask in both drawings. Only the second leaves out the partial symbols.
   const mask = rows(8, 90);
   const drawn = gridSprites(grid, size, 'reels');
@@ -182,7 +182,7 @@ test('a reel fails when its symbol past the grid is not drawn, and only reports 
   assert.deepEqual(checkReels({ grid, size, mask: rows(20, 80) }).empty, []);
 });
 
-test('a grid placement with a cell mostly outside the mask does not fit', () => {
+void test('a grid placement with a cell mostly outside the mask does not fit', () => {
   const columns = (from: number, to: number) => {
     const mask = new Uint8Array(size.width * size.height);
     for (let y = 20; y < 80; y++) mask.fill(255, y * size.width + from, y * size.width + to);
@@ -207,7 +207,7 @@ test('a grid placement with a cell mostly outside the mask does not fit', () => 
     [{ reel: 0, row: 0 }, { reel: 1, row: 0 }]);
 });
 
-test('three quarters of a symbol past the grid passes mid-spin, which one extra symbol could not cover', () => {
+void test('three quarters of a symbol past the grid passes mid-spin, which one extra symbol could not cover', () => {
   const mask = rows(5, 95);
   for (const offset of [0, 0.5]) assert.equal(checkReels({ grid, size, mask, offset }).passes, true);
   assert.equal(checkReels({ grid, size, mask, offset: 0.5 }).fits, true);
@@ -216,7 +216,7 @@ test('three quarters of a symbol past the grid passes mid-spin, which one extra 
   assert.equal(checkReels({ grid, size, mask, offset: 0.5, sprites: single }).uncovered, 40 * 5);
 });
 
-test('a mask a whole symbol past the grid is flagged on the reels it affects', () => {
+void test('a mask a whole symbol past the grid is flagged on the reels it affects', () => {
   assert.deepEqual(checkReels({ grid, size, mask: rows(1, 80) }).beyond, []);
   const whole = checkReels({ grid, size, mask: rows(0, 80) });
   assert.deepEqual(whole.beyond, [{ reel: 0, side: 'above' }, { reel: 1, side: 'above' }]);
@@ -227,7 +227,7 @@ test('a mask a whole symbol past the grid is flagged on the reels it affects', (
   assert.deepEqual(checkReels({ grid, size, mask }).beyond, [{ reel: 1, side: 'below' }]);
 });
 
-test('a mask a whole reel past the side of the grid is flagged on the outer reel', () => {
+void test('a mask a whole reel past the side of the grid is flagged on the outer reel', () => {
   // Two reels of 15 px with 15 px free on each side of them.
   const narrow = { ...grid, opening: { x: 15, y: 20, width: 30, height: 60 } };
   const check = (from: number, to: number) => {
@@ -244,12 +244,12 @@ test('a mask a whole reel past the side of the grid is flagged on the outer reel
   assert.equal(whole.passes, true);
 });
 
-test('the check rejects a mask that is not one value for each pixel', () => {
+void test('the check rejects a mask that is not one value for each pixel', () => {
   assert.throws(() => checkReels({ grid, size, mask: new Uint8Array(4) }), /mask/i);
   assert.throws(() => composite(size, gridSprites(grid, size, 'reels'), new Map()), /mask/);
 });
 
-test('a build can add a reel mask to the approved grid but not move it', () => {
+void test('a build can add a reel mask to the approved grid but not move it', () => {
   const document = scene();
   const { projectId, sceneId, approvalId, planRevision } = approval;
   const start = (grid: typeof document.grid) => initializeScene({ projectId, sceneId, state: 'unbuilt' }, approval,
@@ -260,7 +260,7 @@ test('a build can add a reel mask to the approved grid but not move it', () => {
   assert.throws(() => start({ ...document.grid, maskId: 'mask', opening: { ...document.grid.opening, x: 61 } }), /approval/);
 });
 
-test('concept review draws the same clipped reels when a grid has a mask', () => {
+void test('concept review draws the same clipped reels when a grid has a mask', () => {
   const masked = { ...approval.grid, maskId: 'mask' };
   const doc = scene();
   doc.grid = masked;

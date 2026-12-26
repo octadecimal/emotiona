@@ -6,6 +6,7 @@ import { prepareLayer } from '../layers.ts';
 import { prepareUploadedLayer } from './upload.ts';
 import { lighting } from '../masks.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const region = { x: 7, y: 11, width: 128, height: 96 };
 const dimensions = { width: 152, height: 120 };
@@ -32,9 +33,9 @@ function scene(background: number) {
 
 const prepare = (source: Buffer, workflow = selectLayerWorkflow('regenerate'), mask = prior) =>
   prepareUploadedLayer({ requestId: 'design', seed: 42, workflow, operation }, 'proof',
-    async () => ({ source, prior: mask }), signal);
+    () => promiseOf(() => ({ source, prior: mask })), signal);
 
-test('selected coverage isolates the raised instrument and foot from scenery at higher resolution', async () => {
+void test('selected coverage isolates the raised instrument and foot from scenery at higher resolution', async () => {
   const a = scene(0), b = scene(255);
   const old = { id: 'flux-variant', version: 'v2' };
   const oldA = await prepare(a, old), oldB = await prepare(b, old);
@@ -74,7 +75,7 @@ test('selected coverage isolates the raised instrument and foot from scenery at 
   console.log({ before, after, slope, footWidth, render: first.size });
 });
 
-test('soft edges blend once against a contrasting neutral without modifying the source', () => {
+void test('soft edges blend once against a contrasting neutral without modifying the source', () => {
   const region = { x: 0, y: 0, width: 3, height: 1 };
   const source = Buffer.from([255, 255, 255, 255, 192, 128, 64, 255, 0, 0, 0, 255]);
   const { pixels, backdrop } = designGuide(source, reference.sourceId, region,
@@ -84,7 +85,7 @@ test('soft edges blend once against a contrasting neutral without modifying the 
   assert.equal(source[8], 0);
 });
 
-test('prop redesign uploads the masked subject in full color and verifies that setting', async () => {
+void test('prop redesign uploads the masked subject in full color and verifies that setting', async () => {
   const color = [212, 61, 34];
   const source = Buffer.alloc(dimensions.width * dimensions.height * 4);
   for (let i = 0; i < source.length; i += 4) source.set([...color, 255], i);
@@ -104,14 +105,14 @@ test('prop redesign uploads the masked subject in full color and verifies that s
   assert.equal(matchesDesign(stale, job.workflow, prompt, reference.maskId), false);
 });
 
-test('prop redesign requires matching nonempty registered coverage', async () => {
+void test('prop redesign requires matching nonempty registered coverage', async () => {
   const source = scene(100);
   for (const bad of [{ sourceId: 'other' }, { region: { ...region, x: 4 } },
     { alpha: Buffer.alloc(prior.alpha.length) }, { alpha: Buffer.of(255) }]) {
     await assert.rejects(prepare(source, undefined, { ...prior, ...bad }), { kind: 'failed' });
   }
   await assert.rejects(prepareLayer({ requestId: 'bad', workflow: selectLayerWorkflow('regenerate'), operation },
-    'bad', async () => ({ source }), signal), { kind: 'failed' });
+    'bad', () => promiseOf(() => ({ source })), signal), { kind: 'failed' });
 });
 
 type SupportFixture = 'steps' | 'soft' | 'sloped' | 'fractional' | 'contact-shadow' | 'crease' | 'rounded'
@@ -217,7 +218,7 @@ async function supportFixture(kind: SupportFixture) {
   return { ...(await job.finish(decoded)), oldMask, sampledAlpha, sampledRgb };
 }
 
-test('generated steps extend coverage and move the lighting contact to the new foot', async () => {
+void test('generated steps extend coverage and move the lighting contact to the new foot', async () => {
   const current = await supportFixture('steps');
   const { variant, provenance, result, oldMask, sampledAlpha, sampledRgb } = current;
   assert.ok(variant);
@@ -244,7 +245,7 @@ test('generated steps extend coverage and move the lighting contact to the new f
 
 for (const kind of ['soft', 'sloped', 'fractional', 'contact-shadow', 'iron', 'midtone', 'same-tint', 'off-grid',
   'fractional-shadow', 'native-slope', 'native-shadow', 'native-ramp', 'half-edge', 'dark-slanted-edge'] as const) {
-  test(`${kind} contact has continuous coverage between generated body and recovered steps`, async () => {
+  void test(`${kind} contact has continuous coverage between generated body and recovered steps`, async () => {
     const { variant } = await supportFixture(kind);
     assert.ok(variant);
     for (let y = 52; y <= 57; y++) for (let x = 35; x <= 95; x++) {
@@ -255,14 +256,14 @@ for (const kind of ['soft', 'sloped', 'fractional', 'contact-shadow', 'iron', 'm
   });
 }
 
-for (const kind of ['crease', 'fractional-crease', 'native-crease', 'vein', 'thick-vein'] as const) test(`an aligned lower step joins across a ${kind}`, async () => {
+for (const kind of ['crease', 'fractional-crease', 'native-crease', 'vein', 'thick-vein'] as const) void test(`an aligned lower step joins across a ${kind}`, async () => {
   const { variant } = await supportFixture(kind);
   assert.ok(variant);
   for (let y = 60; y <= 74; y++) assert.equal(variant.alpha[y * region.width + 64], 255, `coverage at row ${y}`);
   assert.equal(variant.alpha[63 * region.width + 30], 0);
 });
 
-test('bright shoulders of the attached top step are visible beside the body', async () => {
+void test('bright shoulders of the attached top step are visible beside the body', async () => {
   const { variant } = await supportFixture('shoulder');
   assert.ok(variant);
   assert.equal(variant.alpha[52 * region.width + 30], 255);
@@ -270,7 +271,7 @@ test('bright shoulders of the attached top step are visible beside the body', as
   assert.equal(variant.alpha[52 * region.width + 25], 0);
 });
 
-test('floating shoulder patches do not join across a backdrop gap', async () => {
+void test('floating shoulder patches do not join across a backdrop gap', async () => {
   const { variant } = await supportFixture('shoulder-gap');
   assert.ok(variant);
   assert.equal(variant.alpha[52 * region.width + 30], 0);
@@ -278,7 +279,7 @@ test('floating shoulder patches do not join across a backdrop gap', async () => 
   assert.equal(variant.alpha[58 * region.width + 30], 255);
 });
 
-test('a one-sided shoulder remains available for Keep when the opposite edge is ambiguous', async () => {
+void test('a one-sided shoulder remains available for Keep when the opposite edge is ambiguous', async () => {
   const { variant } = await supportFixture('one-shoulder');
   assert.ok(variant);
   assert.equal(variant.alpha[52 * region.width + 30], 0);
@@ -286,7 +287,7 @@ test('a one-sided shoulder remains available for Keep when the opposite edge is 
   assert.equal(variant.alpha[58 * region.width + 30], 255);
 });
 
-test('a centered curved foot can taper below half the contact width', async () => {
+void test('a centered curved foot can taper below half the contact width', async () => {
   const { variant } = await supportFixture('rounded');
   assert.ok(variant);
   assert.equal(variant.alpha[75 * region.width + 65], 255);
@@ -294,7 +295,7 @@ test('a centered curved foot can taper below half the contact width', async () =
   assert.equal(variant.alpha[80 * region.width + 65], 0);
 });
 
-test('a broad shallow ellipse retains its centered lowest row', async () => {
+void test('a broad shallow ellipse retains its centered lowest row', async () => {
   const size = { width: 480, height: 128 };
   const crop = { x: 0, y: 0, ...size };
   const source = Buffer.alloc(crop.width * crop.height * 4, 255);
@@ -302,7 +303,7 @@ test('a broad shallow ellipse retains its centered lowest row', async () => {
   for (let y = 12; y < 110; y++) old.fill(255, y * crop.width + 35, y * crop.width + 445);
   const job = await prepareLayer({ requestId: 'ellipse', workflow: selectLayerWorkflow('regenerate'),
     operation: { ...operation, dimensions: size, region: crop } }, 'ellipse',
-  async () => ({ source, prior: { ...reference, region: crop, alpha: old } }), signal);
+  () => promiseOf(() => ({ source, prior: { ...reference, region: crop, alpha: old } })), signal);
   const decoded = Buffer.alloc(job.size.width * job.size.height * 4);
   for (let j = 0; j < job.size.height; j++) for (let i = 0; i < job.size.width; i++) {
     const x = i * crop.width / job.size.width, y = j * crop.height / job.size.height;
@@ -318,7 +319,7 @@ test('a broad shallow ellipse retains its centered lowest row', async () => {
   assert.equal(variant.alpha[108 * crop.width + 240], 0);
 });
 
-test('a narrow backdrop gap still excludes a detached lower slab', async () => {
+void test('a narrow backdrop gap still excludes a detached lower slab', async () => {
   const { variant } = await supportFixture('detached-lower');
   assert.ok(variant);
   assert.equal(variant.alpha[60 * region.width + 64], 255);
@@ -326,14 +327,14 @@ test('a narrow backdrop gap still excludes a detached lower slab', async () => {
   assert.equal(variant.alpha[69 * region.width + 64], 0);
 });
 
-test('resampling a fractional backdrop gap does not join the detached lower slab', async () => {
+void test('resampling a fractional backdrop gap does not join the detached lower slab', async () => {
   const { variant } = await supportFixture('fractional-gap');
   assert.ok(variant);
   assert.equal(variant.alpha[61 * region.width + 64], 255);
   assert.equal(variant.alpha[69 * region.width + 64], 0);
 });
 
-for (const kind of ['diagonal-gap', 'steep-gap', 'thick-steep-gap'] as const) test(`a ${kind} separates the lower slab`, async () => {
+for (const kind of ['diagonal-gap', 'steep-gap', 'thick-steep-gap'] as const) void test(`a ${kind} separates the lower slab`, async () => {
   const { variant } = await supportFixture(kind);
   assert.ok(variant);
   assert.equal(variant.alpha[61 * region.width + 64], 255);
@@ -342,7 +343,7 @@ for (const kind of ['diagonal-gap', 'steep-gap', 'thick-steep-gap'] as const) te
 
 for (const kind of ['shadow', 'seam', 'detached', 'detached-near', 'same-tint-gap', 'native-gap', 'matte-gap',
   'tripod', 'removed', 'faint'] as const) {
-  test(`weak or absent support (${kind}) retains the segmentation and lighting`, async () => {
+  void test(`weak or absent support (${kind}) retains the segmentation and lighting`, async () => {
     const { variant, sampledAlpha, sampledRgb } = await supportFixture(kind);
     assert.ok(variant);
     assert.deepEqual(variant.alpha, sampledAlpha);
@@ -351,7 +352,7 @@ for (const kind of ['shadow', 'seam', 'detached', 'detached-near', 'same-tint-ga
   });
 }
 
-for (const gap of [57, 57.5]) test(`a full backdrop row starting at ${gap} leaves the lower slab detached`, async () => {
+for (const gap of [57, 57.5]) void test(`a full backdrop row starting at ${gap} leaves the lower slab detached`, async () => {
   const source = Buffer.alloc(dimensions.width * dimensions.height * 4, 255);
   const alpha = new Uint8Array(region.width * region.height);
   for (let y = 18; y < 80; y++) alpha.fill(255, y * region.width + 26, y * region.width + 104);

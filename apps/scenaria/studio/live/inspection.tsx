@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { z } from 'zod';
-import { Id, Point, ShapeDrawing, VariantRef, Workflow, type BuiltScene, type Region } from '../../../../libs/scenaria/contracts/index.ts';
+import type { BuiltScene, Point, Region, VariantRef } from '../../../../libs/scenaria/contracts/index.ts';
 import { conceptView, sceneView } from '../../../../libs/scenaria/renderer/index.ts';
 import { transformPoint, type Matrix } from '../../../../libs/scenaria/scene/drawing.ts';
 import { capturePointer } from '../../../../libs/scenaria/ui/index.tsx';
@@ -8,15 +7,8 @@ import { sourceMatrix } from '../production/brush.ts';
 import type { Inspection } from '../scene/Canvas.tsx';
 import { tour } from '../tours/controls.ts';
 
-export const Candidate = z.object({
-  jobId: Id, elementId: Id, variantId: Id, currentRevision: Id, current: Id,
-  superseded: z.boolean(), pivot: Point, artwork: z.object({ variant: VariantRef, workflow: Workflow.optional(),
-    // A drawn shape change carries its drawing, so it can be painted again or edited after a reload.
-    settings: z.object({
-      operation: z.object({ prompt: z.string().optional(), drawing: ShapeDrawing.optional() }).optional(),
-    }).optional() }),
-});
-export type Candidate = z.infer<typeof Candidate>;
+import type { Candidate } from './candidate.ts';
+export { Candidate } from './candidate.ts';
 type Comparison = Pick<Candidate, 'elementId' | 'pivot' | 'artwork'>;
 export type Mark = { mode: 'keep' | 'remove'; radius: number; points: Point[] };
 export type Brush = {

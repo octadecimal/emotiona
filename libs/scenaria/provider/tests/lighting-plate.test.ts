@@ -7,8 +7,9 @@ import { prepareUploadedLayer } from './upload.ts';
 import { boundaryGuide, boundaryPlate } from '../boundary-plate.ts';
 import { lightingGuide } from '../lighting-plate.ts';
 import { lighting } from '../masks.ts';
+import { promiseOf } from '../../testing/async.ts';
 
-test('a detached mask fleck casts no contact shadow and does not move the base shadow', async () => {
+void test('a detached mask fleck casts no contact shadow and does not move the base shadow', async () => {
   const size = { width: 80, height: 64 };
   const clean = new Uint8Array(size.width * size.height);
   for (let y = 12; y < 44; y++) clean.fill(255, y * size.width + 9, y * size.width + 63);
@@ -20,7 +21,7 @@ test('a detached mask fleck casts no contact shadow and does not move the base s
   assert.deepEqual(after.shadow, before.shadow);
 });
 
-test('a fully translucent cutout gives off glow without casting a contact shadow', async () => {
+void test('a fully translucent cutout gives off glow without casting a contact shadow', async () => {
   const size = { width: 24, height: 24 };
   for (const coverage of [1, 127]) {
     const alpha = new Uint8Array(size.width * size.height).fill(coverage);
@@ -54,10 +55,10 @@ function surface() {
 function prepare(source: Uint8Array, boxes: Region[] = regions) {
   return prepareUploadedLayer({ requestId: 'fill', seed: 37, workflow: { id: 'flux-plate', version: 'v6' },
     operation: { kind: 'inpaint', sourceId: 'source', dimensions, regions: boxes, prompt: 'Empty room' } },
-  'test', async () => ({ source }), new AbortController().signal);
+  'test', () => promiseOf(() => ({ source })), new AbortController().signal);
 }
 
-test('a side crop reaching the canvas edge keeps the baseboard and the floor under uneven lighting', async () => {
+void test('a side crop reaching the canvas edge keeps the baseboard and the floor under uneven lighting', async () => {
   const truth = surface();
   const source = truth.slice();
   for (const r of regions) {
@@ -91,7 +92,7 @@ test('a side crop reaching the canvas edge keeps the baseboard and the floor und
   }
 });
 
-test('overlapping removals keep exact exterior, hide all source RGB and preserve sampler holes', async () => {
+void test('overlapping removals keep exact exterior, hide all source RGB and preserve sampler holes', async () => {
   const boxes = [...regions, { x: 121, y: 143, width: 101, height: 94 }];
   const source = surface();
   const other = source.slice();
@@ -118,7 +119,7 @@ test('overlapping removals keep exact exterior, hide all source RGB and preserve
   }
 });
 
-test('parallel lines cannot pull a narrow donor into the interior', async () => {
+void test('parallel lines cannot pull a narrow donor into the interior', async () => {
   const source = surface();
   const boxes = [regions[0]!, { ...regions[1]!, width: 180 }];
   for (let y = 0; y < height; y++) source.fill(255, offset(180, y), offset(182, y));
@@ -146,7 +147,7 @@ function shelves(boxes: Region[], period = 32) {
 
 const gap = { x: 800, y: 32, width: 150, height: 192 };
 for (const [width, ornament] of [[145, 14], [145, 28], [290, 56]] as const) {
-  test(`a ${ornament}-pixel ornament cannot project across a ${width}-pixel canvas-edge removal`, () => {
+  void test(`a ${ornament}-pixel ornament cannot project across a ${width}-pixel canvas-edge removal`, () => {
     const boxes = [{ ...gap, x: 0, width }];
     const { input, pixels, output } = paintedWall(boxes,
       (x, y) => x >= width && x < width + ornament && y % 32 < 16 ? 160 : 100);
@@ -157,7 +158,7 @@ for (const [width, ornament] of [[145, 14], [145, 28], [290, 56]] as const) {
   });
 }
 
-test('a neighboring removal interrupts the evidence for a right edge fill', () => {
+void test('a neighboring removal interrupts the evidence for a right edge fill', () => {
   const x = wall.width - 145;
   // The last pixel of the required 37-pixel span is already masked.
   const boxes = [{ ...gap, x, width: 145 }, { ...gap, x: x - 56, width: 20 }];
@@ -169,7 +170,7 @@ test('a neighboring removal interrupts the evidence for a right edge fill', () =
   assert.ok(output.uncertainRegions.includes(0));
 });
 
-test('supported horizontal slats do not extend a rejected vertical molding', () => {
+void test('supported horizontal slats do not extend a rejected vertical molding', () => {
   const boxes = [{ ...gap, x: 160 }];
   const { input, output } = paintedWall(boxes, (x, y) => 80 + (y % 16 < 8 ? 40 : 0) + (x === 230 ? 60 : 0));
   for (const data of [input.guide, output.pixels]) {
@@ -181,14 +182,14 @@ test('supported horizontal slats do not extend a rejected vertical molding', () 
 });
 
 for (const kind of ['stray row', 'thin molding']) {
-  test('a single ' + kind + ' does not trigger a conflict warning', () => {
+  void test('a single ' + kind + ' does not trigger a conflict warning', () => {
     const { output } = paintedWall([gap], (x, y) =>
       (kind === 'stray row' ? x < gap.x && y === 120 : y >= 120 && y < 123) ? 160 : 100);
     assert.deepEqual(output.uncertainRegions, []);
   });
 }
 
-test('a shelf on the left cannot imprint a plain wall on the right', () => {
+void test('a shelf on the left cannot imprint a plain wall on the right', () => {
   const { pixels, input, output } = shelves([gap]);
   assert.equal(input.guide[at(875, 132)], 100);
   assert.deepEqual(input.guide, boundaryGuide(pixels, wall, [gap]).guide);
@@ -196,7 +197,7 @@ test('a shelf on the left cannot imprint a plain wall on the right', () => {
   assert.deepEqual(output.repairedRegions, []);
 });
 
-test('local shelf support survives a plain majority, conflicting ends keep the local guide and warn', () => {
+void test('local shelf support survives a plain majority, conflicting ends keep the local guide and warn', () => {
   const boxes = [{ ...gap, x: 160 }, { ...gap, x: 500 }];
   const { pixels, input, output } = shelves(boxes);
   const old = boundaryGuide(pixels, wall, boxes);
@@ -207,28 +208,28 @@ test('local shelf support survives a plain majority, conflicting ends keep the l
   assert.deepEqual(output.uncertainRegions, [1]);
 });
 
-test('an edge slat echo needs neither a repair nor a warning when locally supported', () => {
+void test('an edge slat echo needs neither a repair nor a warning when locally supported', () => {
   const { output, pixels } = shelves([{ ...gap, x: 0 }], 4);
   assert.deepEqual(output.uncertainRegions, []);
   assert.deepEqual(output.repairedRegions, []);
   for (let y = 64; y < 192; y++) assert.ok(Math.abs(output.pixels[at(4, y)]! - pixels[at(4, y)]!) <= 2);
 });
 
-test('a two-pixel donor at a separate gap leaves the supported shelf alone', () => {
+void test('a two-pixel donor at a separate gap leaves the supported shelf alone', () => {
   const boxes = [{ ...gap, x: 0 }, gap, { ...gap, x: 952 }];
   const { output, pixels } = shelves(boxes);
   assert.deepEqual(output.uncertainRegions, [1, 2]);
   assert.ok(Math.abs(output.pixels[at(40, 132)]! - pixels[at(40, 132)]!) <= 2);
 });
 
-test('opposed strips near the canvas edge cannot drive a continuation', () => {
+void test('opposed strips near the canvas edge cannot drive a continuation', () => {
   const boxes = [{ ...gap, x: 0, width: wall.width / 2 - 8 }];
   const { input, output, pixels } = shelves(boxes);
   assert.deepEqual(input.guide, boundaryGuide(pixels, wall, boxes).guide);
   assert.deepEqual(output.uncertainRegions, [0]);
 });
 
-test('vertical slats also need local evidence, independent of region order', () => {
+void test('vertical slats also need local evidence, independent of region order', () => {
   const boxes = [{ ...gap, x: 160 }, gap];
   const { pixels } = shelves(boxes);
   const rotated = new Uint8Array(pixels.length);

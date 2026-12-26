@@ -121,26 +121,24 @@ export function buildHandler(db: Database, root: string, guard: Guard): Handler 
     input(job) {
       const { approval } = FrozenApproval.parse(job.payload);
       const checkpoint = State.safeParse(job.checkpoint);
-      if (!checkpoint.success) return { local: async () => ({ kind: 'blocked' }) };
+      if (!checkpoint.success) return { local: () => Promise.resolve({ kind: 'blocked' }) };
       const state = checkpoint.data;
       const count = subjects(approval).length;
-      if (job.progress === 0) return { local: async () => {
-        if (!validGeometry(approval) || state.previews.length) return { kind: 'blocked' };
-        return advance(state, 0.01);
-      } };
-      if (state.previews.length > count) return { local: async () => ({ kind: 'blocked' }) };
+      if (job.progress === 0) return { local: () => new Promise(resolve => {
+        resolve(!validGeometry(approval) || state.previews.length ? { kind: 'blocked' } : advance(state, 0.01));
+      }) };
+      if (state.previews.length > count) return { local: () => Promise.resolve({ kind: 'blocked' }) };
       if (state.previews.length < count) {
         return request(job, approval, state).input;
       }
-      return { local: async () => {
+      return { local: () => new Promise(resolve => {
         const scene = db.read(tx => {
           const result = readJob(tx, job.projectId, job.id).result;
           if (!authorized(tx, job, guard) || result?.kind !== 'build') return;
           return openRevision(tx, scope(tx, job.projectId), result.revisionId);
         });
-        if (!scene) return { kind: 'blocked' };
-        return advance(state, 1, (tx, active) => finish(tx, active, state));
-      } };
+        resolve(scene ? advance(state, 1, (tx, active) => finish(tx, active, state)) : { kind: 'blocked' });
+      }) };
     },
     async prepare(job, result) {
       const { approval } = FrozenApproval.parse(job.payload);

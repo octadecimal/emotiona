@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { preview } from 'vite';
+import { z } from 'zod';
+import { bodyOf, SessionToken } from './response.ts';
 import { createApi } from '../api/http.ts';
 import { lanternImages } from '../studio/scene/fixture.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
@@ -33,7 +35,7 @@ db.write(tx => initialize(tx, scope, plan, command, 'Build'));
 const guest = await app.inject('/session');
 function credentials(response: typeof guest) {
   return { origin, cookie: String(response.headers['set-cookie']).split(';')[0]!,
-    'x-csrf-token': String(response.json().csrfToken) };
+    'x-csrf-token': bodyOf(response, SessionToken).csrfToken };
 }
 const login = await app.inject({ method: 'POST', url: '/session', headers: credentials(guest),
   payload: { username: 'demo', password: 'test' } });
@@ -43,7 +45,7 @@ const server = await preview({
   configFile: false, build: { outDir: resolve('dist/harness') },
   preview: { host: '127.0.0.1', port: Number(process.argv[2] ?? 0), strictPort: true, cors: false },
   plugins: [{ name: 'scene-fixture', configurePreviewServer(vite) {
-    vite.middlewares.use('/fixture', async (req, res) => {
+    vite.middlewares.use('/fixture', (req, res) => { void (async () => {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');
       try {
@@ -69,6 +71,7 @@ const server = await preview({
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of req) {
+          if (!Buffer.isBuffer(chunk)) throw new Error('Expected a binary request body');
           if ((size += chunk.length) > 1024 * 1024) {
             res.writeHead(413).end();
             return;
@@ -77,13 +80,14 @@ const server = await preview({
         }
         const url = '/projects/' + projectId + '/scene' + (path === '/' ? '' : path);
         const response = post
-          ? await app.inject({ url, headers, method: 'POST', payload: JSON.parse(Buffer.concat(chunks).toString()) })
+          ? await app.inject({ url, headers, method: 'POST',
+            payload: z.record(z.string(), z.unknown()).parse(JSON.parse(Buffer.concat(chunks).toString())) })
           : await app.inject({ url, headers });
         res.writeHead(response.statusCode).end(response.body);
       } catch {
         res.writeHead(409).end('{}');
       }
-    });
+    })(); });
   } }],
 });
 const url = server.resolvedUrls!.local[0] + 'scene.html';
@@ -100,9 +104,9 @@ async function close() {
   rmSync(dir, { recursive: true, force: true });
 }
 const timer = setInterval(() => { if (existsSync(stopFile)) void close(); }, 500);
-process.once('SIGINT', close);
-process.once('SIGTERM', close);
+process.once('SIGINT', () => { void close(); });
+process.once('SIGTERM', () => { void close(); });
 if (process.send) {
-  process.once('disconnect', close);
+  process.once('disconnect', () => { void close(); });
   process.send(url);
 }

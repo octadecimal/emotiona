@@ -221,6 +221,6 @@ export type ReportOperationSteps = (steps: OperationSteps | null) => void;
 
 export interface ImageOperations {
   probe?(workflow: Workflow, signal?: AbortSignal): Promise<ProbeResult>;
-  available(workflow: Workflow): Promise<boolean>;
-  run(input: OperationInput, signal: AbortSignal, report?: ReportOperationSteps): Promise<OperationResult>;
+  available(this: void, workflow: Workflow): Promise<boolean>;
+  run(this: void, input: OperationInput, signal: AbortSignal, report?: ReportOperationSteps): Promise<OperationResult>;
 }

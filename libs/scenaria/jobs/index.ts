@@ -67,10 +67,13 @@ export function reportIssue(tx: Transaction, project: string, jobId: string, det
 export function chatHistory(tx: Snapshot, project: string, before = Number.MAX_SAFE_INTEGER, limit = 50) {
   const rows = tx.all(`SELECT sequence, entry FROM project_chat
     WHERE project = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?`, project, before, limit + 1);
-  const entries = rows.slice(0, limit).reverse().map(row => ({
-    sequence: row.sequence, ...JSON.parse(String(row.entry)),
-  }));
-  return ChatPage.parse({ entries, before: rows.length > limit ? entries[0].sequence : null });
+  const entries = rows.slice(0, limit).reverse().map(journalEntry);
+  return ChatPage.parse({ entries, before: rows.length > limit ? entries[0]!.sequence : null });
+}
+
+function journalEntry(row: NonNullable<ReturnType<Snapshot['get']>>) {
+  const entry: unknown = JSON.parse(String(row.entry));
+  return { sequence: row.sequence, ...(typeof entry === 'object' && entry) };
 }
 
 function checkFiles(tx: Snapshot, project: string, ids: string[]) {
@@ -107,8 +110,9 @@ export function publishResult(tx: Transaction, project: string, jobId: string, i
 function view(tx: Snapshot, job: Job) {
   const { projectId, id, requestId, state, progress, attempt, pauseRequested } = job;
   const row = tx.get('SELECT result FROM job_results WHERE project = ? AND job = ?', projectId, id);
+  const result: unknown = row ? JSON.parse(String(row.result)) : null;
   return JobView.parse({ id, requestId, ...(job.comparisonId && { comparisonId: job.comparisonId }), state, progress, attempt, pauseRequested,
-    warning: state === 'interrupted' ? retryWarning : null, result: row ? JSON.parse(String(row.result)) : null });
+    warning: state === 'interrupted' ? retryWarning : null, result });
 }
 
 export function readJob(tx: Snapshot, project: string, jobId: string) {
@@ -117,11 +121,11 @@ export function readJob(tx: Snapshot, project: string, jobId: string) {
 
 export function snapshot(tx: Snapshot, projectId: string) {
   const comparisons = tx.all('SELECT receipt FROM comparison_groups WHERE project=? ORDER BY rowid', projectId)
-    .map(row => JSON.parse(String(row.receipt)));
+    .map((row): unknown => JSON.parse(String(row.receipt)));
   // Method cards persist beyond the current Chat page.
   const comparisonIssues = comparisons.length ? tx.all(`SELECT sequence, entry FROM project_chat
     WHERE project=? AND issue IS NOT NULL AND entry ->> '$.message.kind'='comparisonIssue'
-    ORDER BY sequence`, projectId).map(row => ({ sequence: row.sequence, ...JSON.parse(String(row.entry)) })) : [];
+    ORDER BY sequence`, projectId).map(journalEntry) : [];
   return JobSnapshot.parse({
     ...(comparisons.length && { comparisons }),
     ...(comparisonIssues.length && { comparisonIssues }),
@@ -230,7 +234,8 @@ export function replay(tx: Snapshot, projectId: string, cursor: number) {
   if (cursor > latestSequence(tx, projectId)) return null;
   const rows = tx.all(`SELECT sequence, payload FROM event_journal
     WHERE project = ? AND sequence > ? ORDER BY sequence LIMIT 64`, projectId, cursor);
-  return rows.map(row => ProjectEvent.parse({
-    projectId, sequence: row.sequence, event: JSON.parse(String(row.payload)),
-  }));
+  return rows.map(row => {
+    const event: unknown = JSON.parse(String(row.payload));
+    return ProjectEvent.parse({ projectId, sequence: row.sequence, event });
+  });
 }

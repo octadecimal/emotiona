@@ -9,6 +9,7 @@ import { join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
 import { carryState } from '../hosted/carry-state.ts';
 import { runTurn } from '../worker/runner.ts';
 import { artworkStore, getArtwork } from '../../../libs/scenaria/artwork/index.ts';
@@ -17,27 +18,21 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { controlJob, enqueue, getJob, InvalidTransition, reserveNext } from '../../../libs/scenaria/queue/index.ts';
 import { history, openRevision } from '../../../libs/scenaria/revisions/index.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 const fixtureRoot = resolve('tests/fixtures/old-state');
 const fixtureState = join(fixtureRoot, 'state');
 
-interface FixtureManifest {
-  projectId: string;
-  ownerId: string;
-  sceneId: string;
-  maskIds: string[];
-  historyRevisions: string[];
-  walOnlyRevision: string;
-  walOnlyJobId: string;
-  walOnlyJobRequestId: string;
-  jobs: Record<string, { id: string; requestId: string; before: string; after: string }>;
-  migrations: number[];
-  tables: Record<string, number>;
-  artworkDigests: Record<string, string>;
-}
+const FixtureManifest = z.object({
+  projectId: z.string(), ownerId: z.string(), sceneId: z.string(),
+  maskIds: z.array(z.string()), historyRevisions: z.array(z.string()), walOnlyRevision: z.string(),
+  walOnlyJobId: z.string(), walOnlyJobRequestId: z.string(),
+  jobs: z.record(z.string(), z.object({ id: z.string(), requestId: z.string(), before: z.string(), after: z.string() })),
+  migrations: z.array(z.number()), tables: z.record(z.string(), z.number()), artworkDigests: z.record(z.string(), z.string()),
+});
 
-async function readManifest(): Promise<FixtureManifest> {
-  return JSON.parse(await readFile(join(fixtureRoot, 'manifest.json'), 'utf8')) as FixtureManifest;
+async function readManifest() {
+  return FixtureManifest.parse(JSON.parse(await readFile(join(fixtureRoot, 'manifest.json'), 'utf8')));
 }
 
 interface TreeEntry {
@@ -90,7 +85,7 @@ async function assertNoUsableTarget(target: string) {
   assert.ok(!entries.includes('jobs.disabled'), 'target must not contain jobs.disabled');
 }
 
-test('checked-in old-layout fixture keeps WAL-only committed work strictly in scenerra.sqlite-wal', async t => {
+void test('checked-in old-layout fixture keeps WAL-only committed work strictly in scenerra.sqlite-wal', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
   const solo = join(work, 'scenerra.sqlite');
@@ -104,7 +99,7 @@ test('checked-in old-layout fixture keeps WAL-only committed work strictly in sc
   }
 });
 
-test('carryState carries old fixture with WAL-only data, artwork, masks, history and all job states', async t => {
+void test('carryState carries old fixture with WAL-only data, artwork, masks, history and all job states', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
   const source = await copyFixtureState(work);
@@ -173,7 +168,7 @@ test('carryState carries old fixture with WAL-only data, artwork, masks, history
     assert.equal(allArtRows.length, Object.keys(manifest.artworkDigests).length);
     for (const row of allArtRows) {
       const file = await art.read(String(row.project), String(row.id));
-      const key = `${row.batch}/${row.slot}`;
+      const key = `${String(row.batch)}/${String(row.slot)}`;
       assert.equal(createHash('sha256').update(file.bytes).digest('hex'), manifest.artworkDigests[key]);
     }
     const leftVariant = db.read(tx => getArtwork(tx, manifest.projectId, 'left-1'));
@@ -190,7 +185,7 @@ test('carryState carries old fixture with WAL-only data, artwork, masks, history
     assert.equal(db.write(tx => reserveNext(tx, Date.now() + 3600_000)), undefined);
     const ran = await runTurn(db, undefined, {
       input: () => { throw new Error('worker must not claim any job'); },
-      prepare: async () => { throw new Error('worker must not run any job'); },
+      prepare: () => { return promiseOf(() => { throw new Error('worker must not run any job'); }); },
       canPublish: () => false,
       publish: () => undefined,
     }, { now: () => Date.now() + 3600_000 });
@@ -224,7 +219,7 @@ test('carryState carries old fixture with WAL-only data, artwork, masks, history
   }
 });
 
-test('CLI carries fixture, reports every changed job, and rejects invalid arguments cleanly', async t => {
+void test('CLI carries fixture, reports every changed job, and rejects invalid arguments cleanly', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
   const source = await copyFixtureState(work);
@@ -246,7 +241,7 @@ test('CLI carries fixture, reports every changed job, and rejects invalid argume
   assert.ok(!badArgs.stderr.includes(source));
 });
 
-test('carryState handles WAL+SHM, rollback journal, and existing jobs.disabled', async t => {
+void test('carryState handles WAL+SHM, rollback journal, and existing jobs.disabled', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
 
@@ -314,7 +309,7 @@ test('carryState handles WAL+SHM, rollback journal, and existing jobs.disabled',
   }
 });
 
-test('carryState refuses non-empty target, invalid paths, missing DB, both names, links, and special files', async t => {
+void test('carryState refuses non-empty target, invalid paths, missing DB, both names, links, and special files', async t => {
   const work = await makeTempDir(t);
 
   await t.test('non-empty target (visible and hidden file)', async () => {
@@ -477,7 +472,7 @@ test('carryState refuses non-empty target, invalid paths, missing DB, both names
   }
 });
 
-test('carryState rejects corrupt database, foreign-key violation, missing artwork, and corrupted artwork', async t => {
+void test('carryState rejects corrupt database, foreign-key violation, missing artwork, and corrupted artwork', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
 
@@ -538,7 +533,7 @@ test('carryState rejects corrupt database, foreign-key violation, missing artwor
   });
 });
 
-test('interruption before publish leaves source intact and no usable-looking target', async t => {
+void test('interruption before publish leaves source intact and no usable-looking target', async t => {
   const work = await makeTempDir(t);
 
   await t.test('error thrown before publish cleans up staging completely', async () => {
@@ -684,7 +679,7 @@ test('interruption before publish leaves source intact and no usable-looking tar
   }
 });
 
-test('carryState translates an older schema without running new migrations', async t => {
+void test('carryState translates an older schema without running new migrations', async t => {
   const work = await makeTempDir(t);
   const source = join(work, 'source');
   const target = join(work, 'target');
@@ -724,7 +719,7 @@ test('carryState translates an older schema without running new migrations', asy
   }
 });
 
-test('carryState and CLI report both referenced and copied artwork counts when unreferenced files exist', async t => {
+void test('carryState and CLI report both referenced and copied artwork counts when unreferenced files exist', async t => {
   const manifest = await readManifest();
   const work = await makeTempDir(t);
   const source = await copyFixtureState(work);
@@ -746,7 +741,7 @@ test('carryState and CLI report both referenced and copied artwork counts when u
   assert.ok(cli.stdout.includes(`Artwork files copied: ${expectedReferenced + 1}`), cli.stdout);
 });
 
-test('carryState works on a minimal database with a read-only source directory', async t => {
+void test('carryState works on a minimal database with a read-only source directory', async t => {
   const work = await makeTempDir(t);
   const source = await copyFixtureState(work);
   const target = join(work, 'target');

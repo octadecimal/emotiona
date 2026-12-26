@@ -34,7 +34,7 @@ export function brushMapping(sprite: Matrix, crop: CropTransform, view: Matrix, 
   const vector = (x: number, y: number) => ({ x: (d * x - c * y) / det, y: (a * y - b * x) / det });
   return {
     axisX: vector(radius, 0), axisY: vector(0, radius),
-    point(screen: Point, continuing = false) {
+    point(this: void, screen: Point, continuing = false) {
       const p = vector(screen.x - origin.x, screen.y - origin.y);
       // Only the first sample must land on the source. Preserve the path
       // outside it so clipping the painted stroke doesn't join exit and entry.

@@ -10,7 +10,7 @@ const region = { x: 16, y: 360, width: 200, height: 296 };
 const named = 'Sunken reef at dusk, watercolor. A coral frame. On the left, a jade dragon statue. On the right, an old clay urn with two handles.';
 const unnamed = 'Sunken reef at dusk, watercolor. A coral frame.';
 
-test('today\'s request is the app\'s own for a default element name', () => {
+void test('today\'s request is the app\'s own for a default element name', () => {
   assert.equal(propRequests('left', region, named).today, propDirection({ name: 'Left subject', region }, named, true));
   assert.equal(propRequests('right', region, named).today, propDirection({ name: 'Right subject', region }, named, false));
   assert.ok(propRequests('right', region, named).today.startsWith('Watercolor style game asset illustration of an old clay urn with two handles. '));
@@ -20,7 +20,7 @@ test('today\'s request is the app\'s own for a default element name', () => {
   assert.equal(longSide, 768);
 });
 
-test('Kontext is told to keep the object the app reads for that side', () => {
+void test('Kontext is told to keep the object the app reads for that side', () => {
   assert.equal(propRequests('left', region, named).kontext,
     'Replace everything around the jade dragon statue with a plain flat light gray background. '
     + 'Keep the jade dragon statue exactly as it is, with the same colors, shading, lighting and painted style.');
@@ -31,7 +31,7 @@ test('Kontext is told to keep the object the app reads for that side', () => {
   assert.equal(objectPhrase(pair, 'left'), objectPhrase(pair, 'right'));
 });
 
-test('a prompt that names no props gives the main foreground object', () => {
+void test('a prompt that names no props gives the main foreground object', () => {
   for (const side of ['left', 'right'] as const) {
     assert.equal(propRequests(side, region, unnamed).kontext,
       'Replace everything around the main foreground object with a plain flat light gray background. '
@@ -39,7 +39,7 @@ test('a prompt that names no props gives the main foreground object', () => {
   }
 });
 
-test('only a cut-off prop is asked to complete anything', () => {
+void test('only a cut-off prop is asked to complete anything', () => {
   const whole = propRequests('right', region, named).kontext;
   assert.equal(propRequests('right', region, named, true).kontext, whole + ' Complete the part that is cut off.');
   assert.ok(!/complete|add/i.test(whole));
@@ -56,14 +56,14 @@ async function finished(crop: typeof region, box: { left: number; top: number; r
   return { dimensions, rgba, effects: await lighting(alpha, dimensions) };
 }
 
-test('the build\'s check accepts a prop clear of the opening, at the app\'s contact point', async () => {
+void test('the build\'s check accepts a prop clear of the opening, at the app\'s contact point', async () => {
   const crop = { x: 10, y: 180, width: 140, height: 200 };
   const prop = await finished(crop, { left: 50, top: 60, right: 90, bottom: 150 });
   assert.deepEqual(checkProp(source, opening, crop, prop), { accepted: true, pivot: propPivot(prop.dimensions, prop.rgba), warnings: [] });
   assert.equal(propPivot(prop.dimensions, prop.rgba).y, 150);
 });
 
-test('the build\'s check rejects a prop that enters the reel opening', async () => {
+void test('the build\'s check rejects a prop that enters the reel opening', async () => {
   // The crop overlaps the opening by 20 px on its right.
   const crop = { x: 40, y: 180, width: 140, height: 200 };
   const clear = await finished(crop, { left: 50, top: 60, right: 90, bottom: 150 });
@@ -75,13 +75,13 @@ test('the build\'s check rejects a prop that enters the reel opening', async () 
   assert.equal(checkProp(source, opening, { ...crop, y: 320, height: 80 }, below).accepted, true);
 });
 
-test('the build\'s check warns when the crop may clip the glow or shadow', async () => {
+void test('the build\'s check warns when the crop may clip the glow or shadow', async () => {
   const crop = { x: 10, y: 180, width: 140, height: 200 };
   const tight = await finished(crop, { left: 4, top: 60, right: 90, bottom: 150 });
   assert.deepEqual(checkProp(source, opening, crop, tight).warnings, ['The crop may clip the glow or shadow.']);
 });
 
-test('the build\'s check refuses a prop without its effects or with no clear pixel', async () => {
+void test('the build\'s check refuses a prop without its effects or with no clear pixel', async () => {
   const crop = { x: 10, y: 180, width: 140, height: 200 };
   const prop = await finished(crop, { left: 50, top: 60, right: 90, bottom: 150 });
   assert.equal(checkProp(source, opening, crop, { ...prop, effects: undefined }).accepted, false);

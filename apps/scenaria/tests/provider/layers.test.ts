@@ -13,6 +13,7 @@ import { createComfyProvider, ProviderError, selectLayerWorkflow } from '../../.
 import { runOperation } from '../../worker/index.ts';
 import { endpoint } from '../../../../libs/scenaria/provider/tests/endpoint.ts';
 import { lightingClearance } from '../../../../libs/scenaria/provider/masks.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const dimensions = { width: 64, height: 32 };
 const source = new Uint8Array(64 * 32 * 4).fill(255);
@@ -28,9 +29,9 @@ const plate = {
 };
 const black = await sharp({ create: { ...dimensions, channels: 3, background: '#000' } }).png().toBuffer();
 
-test('retired layer versions are unavailable without probing or dispatching', async t => {
+void test('retired layer versions are unavailable without probing or dispatching', async t => {
   const { origin, requests } = await endpoint(t, black, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   for (const [id, version] of [
     ['flux-plate', 'v5'], ['flux-empty', 'v1'], ['biref-cut', 'v3'], ['guided-mask', 'v1'],
     ['flux-variant', 'v3'], ['flux-artwork', 'v1'],
@@ -42,11 +43,11 @@ test('retired layer versions are unavailable without probing or dispatching', as
   assert.deepEqual(requests, []);
 });
 
-test('reconstructs the exact union, preserving unmasked pixels and the original reference', async t => {
+void test('reconstructs the exact union, preserving unmasked pixels and the original reference', async t => {
   const { origin, submitted, uploads } = await endpoint(t, black, model);
   const reference = source.slice();
   reference[(8 * 64 + 10) * 4] = 0;
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: reference }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: reference })) });
   assert.equal(await provider.available(plate.workflow), true);
   const { result, provenance } = await provider.runLayer(plate, signal);
   const inMask = (x: number, y: number) => plate.operation.regions.some(r =>
@@ -71,12 +72,12 @@ test('reconstructs the exact union, preserving unmasked pixels and the original 
   }
 });
 
-test('explicit alternative conditions the whole plate on a cleared reference', async t => {
+void test('explicit alternative conditions the whole plate on a cleared reference', async t => {
   const { origin, submitted, uploads } = await endpoint(t, black, model);
   const input = { ...plate, workflow: selectLayerWorkflow('inpaint') };
   const art = source.slice();
   art[8 * 64 * 4 + 40] = 0;
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: art }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: art })) });
   const { result } = await provider.runLayer(input, signal);
   assert.equal(result.rgba[0], 0);
   assert.equal(result.layer?.processing, 'plate-v4');
@@ -85,9 +86,9 @@ test('explicit alternative conditions the whole plate on a cleared reference', a
   assert.ok(upload.every(v => v === 255));
 });
 
-test('Local fill requires masked sampling and keeps the original PNG separate from the registered result', async t => {
+void test('Local fill requires masked sampling and keeps the original PNG separate from the registered result', async t => {
   const { origin, requests, submitted, fake } = await endpoint(t, black, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   const workflow = selectLayerWorkflow('reconstruct');
   fake.missing = 'SetLatentNoiseMask';
   assert.equal(await provider.probe(workflow), 'missing_dependency');
@@ -97,15 +98,15 @@ test('Local fill requires masked sampling and keeps the original PNG separate fr
   const result = await provider.run({ ...plate, workflow }, signal);
   assert.equal((await submitted).prompt['10']!.class_type, 'SetLatentNoiseMask');
   assert.equal(result.layer?.processing, 'plate-v8');
-  assert.ok(Buffer.from(result.layer!.original).equals(black));
+  assert.ok(Buffer.from(result.layer.original).equals(black));
   assert.equal(result.rgba[0], 255);
   assert.equal(requests.filter(r => r.pathname === '/prompt').length, 1);
 });
 
-test('rejects misdirected upload acknowledgements before submission', async t => {
+void test('rejects misdirected upload acknowledgements before submission', async t => {
   const { origin, requests, fake } = await endpoint(t, black, model);
   fake.badUpload = true;
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   await assert.rejects(provider.run(plate, signal), { kind: 'failed' });
   assert.equal(requests.some(r => r.pathname === '/prompt'), false);
 });
@@ -115,9 +116,9 @@ const extract = {
   operation: { kind: 'extract' as const, ...common, region },
 };
 
-test('probes installed weights, rejects mismatches and only upgrades by explicit choice', async t => {
+void test('probes installed weights, rejects mismatches and only upgrades by explicit choice', async t => {
   const { origin, fake, requests } = await endpoint(t, black, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   assert.equal(await provider.available(extract.workflow), true);
   fake.weights = false;
   assert.equal(await provider.available(extract.workflow), false);
@@ -126,8 +127,8 @@ test('probes installed weights, rejects mismatches and only upgrades by explicit
   assert.equal(await provider.available(old), false);
   assert.deepEqual(selectLayerWorkflow('extract', old, 'latest'), { id: 'biref-cut', version: 'v4' });
   assert.throws(() => selectLayerWorkflow('regenerate', old, 'latest'));
-  assert.throws(() => selectLayerWorkflow('extract', null as never, 'latest'), { kind: 'failed' });
-  assert.throws(() => selectLayerWorkflow('extract', old, 'automatic' as never), { kind: 'failed' });
+  assert.throws(() => { Reflect.apply(selectLayerWorkflow, undefined, ['extract', null, 'latest']); }, { kind: 'failed' });
+  assert.throws(() => { Reflect.apply(selectLayerWorkflow, undefined, ['extract', old, 'automatic']); }, { kind: 'failed' });
   await assert.rejects(provider.run({ ...extract, workflow: plate.workflow }, signal), { kind: 'failed' });
   await assert.rejects(provider.run({ ...extract, workflow: old }, signal), { kind: 'unavailable' });
   await assert.rejects(provider.runWithProvenance({ ...plate, operation: {
@@ -143,11 +144,11 @@ mask[9 * 20 + 9] = 0;
 mask[10 * 20 + 6] = 77;
 const matte = await sharp(mask, { raw: { ...cropSize, channels: 1 } }).png().toBuffer();
 
-test('retains unmasked RGB, holes and registered effects at the crop edges', async t => {
+void test('retains unmasked RGB, holes and registered effects at the crop edges', async t => {
   const { origin, uploads } = await endpoint(t, matte, model);
   const art = source.slice();
   art[(8 * 64 + 10) * 4] = 27;
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: art }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: art })) });
   const job = await provider.runLayer(extract, signal);
   assert.ok(job.variant);
   assert.equal(job.provenance.processing, 'cutout-v6');
@@ -168,10 +169,10 @@ test('retains unmasked RGB, holes and registered effects at the crop edges', asy
   assert.ok(at(effects.shadow, 10, 16) < 255);
 });
 
-test('punches a source-space opening and rejects a frame cropped through it', async t => {
+void test('punches a source-space opening and rejects a frame cropped through it', async t => {
   const { origin, requests } = await endpoint(t, matte, model);
   const opening = { x: 16, y: 12, width: 6, height: 6 };
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source, opening }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source, opening })) });
   const { variant, result } = await provider.runLayer(extract, signal);
   assert.ok(variant);
   assert.equal(variant.effects, undefined);
@@ -187,12 +188,12 @@ test('punches a source-space opening and rejects a frame cropped through it', as
   assert.equal(requests.filter(r => r.pathname === '/prompt').length, 1);
 });
 
-test('expands only for Keep, handles continuous strokes and applies last mark at overlap', async t => {
+void test('expands only for Keep, handles continuous strokes and applies last mark at overlap', async t => {
   const size = { width: 30, height: 20 };
   const png = await sharp({ create: { ...size, channels: 3, background: '#000' } }).png().toBuffer();
   const { origin, uploads, submitted } = await endpoint(t, png, model);
   const prior = { maskId: 'old', sourceId: 'art', region, alpha: mask };
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source, prior }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source, prior })) });
   const input = { ...extract, workflow: selectLayerWorkflow('refine'),
     operation: { ...common, kind: 'refine', maskId: 'old', marks: [
       { mode: 'keep', radius: 2, points: [{ x: 1, y: 14 }, { x: 18, y: 14 }] },
@@ -215,10 +216,10 @@ test('expands only for Keep, handles continuous strokes and applies last mark at
   await assert.rejects(provider.runLayer(input, signal), { kind: 'failed' });
 });
 
-test('regeneration uses the reference, prompt and seed and returns registered sprites', async t => {
+void test('regeneration uses the reference, prompt and seed and returns registered sprites', async t => {
   const png = await sharp({ create: { width: 512, height: 512, channels: 4, background: '#11885580' } }).png().toBuffer();
   const { origin, submitted } = await endpoint(t, png, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   const { variant, result } = await provider.runLayer({ ...extract, workflow: { id: 'flux-variant', version: 'v1' },
     seed: 42, operation: { ...common, region, kind: 'regenerate', prompt: 'gold rim' } }, signal);
   const { prompt } = await submitted;
@@ -233,17 +234,17 @@ test('regeneration uses the reference, prompt and seed and returns registered sp
   assert.deepEqual(result.dimensions, cropSize);
 });
 
-test('never sends a crop to a segmenter without local weights', async t => {
+void test('never sends a crop to a segmenter without local weights', async t => {
   const { origin, requests, fake } = await endpoint(t, matte, model);
   fake.weights = false;
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
   await assert.rejects(provider.runLayer(extract, signal), { kind: 'missing_dependency' });
   assert.ok(requests.every(r => r.pathname !== '/upload/image' && r.pathname !== '/prompt'));
 });
 
-test('invalid source, crop and mask bounds fail without uploading', async t => {
+void test('invalid source, crop and mask bounds fail without uploading', async t => {
   const { origin, requests } = await endpoint(t, matte, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: source.subarray(4) }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: source.subarray(4) })) });
   for (const operation of [extract.operation,
     { ...extract.operation, region: { ...region, x: 45 } },
     { ...extract.operation, path: 'foreign' }]) {
@@ -252,7 +253,7 @@ test('invalid source, crop and mask bounds fail without uploading', async t => {
   assert.equal(requests.length, 0);
 });
 
-test('large LoadImage menus do not conceal capabilities', async t => {
+void test('large LoadImage menus do not conceal capabilities', async t => {
   const { provider, fake } = await endpoint(t, matte, model);
   fake.fileCount = 12_000;
   assert.equal(await provider.probe(extract.workflow), 'ready');
@@ -260,33 +261,33 @@ test('large LoadImage menus do not conceal capabilities', async t => {
   assert.equal(await provider.probe(extract.workflow), 'missing_dependency');
 });
 
-test('classifies pre-dispatch errors without implying an active prompt', async t => {
+void test('classifies pre-dispatch errors without implying an active prompt', async t => {
   for (const [uploadStatus, dropUpload, kind] of [[413, false, 'failed'], [500, false, 'unavailable'],
     [200, true, 'unavailable']] as const) {
     const { origin, requests, fake } = await endpoint(t, matte, model);
     Object.assign(fake, { uploadStatus, dropUpload });
-    const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+    const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
     await assert.rejects(provider.runLayer(extract, signal), { kind });
     assert.equal(requests.some(r => r.pathname === '/prompt'), false);
   }
 });
 
-test('unexpected resolver failures wait without leaking details or dispatching', async t => {
+void test('unexpected resolver failures wait without leaking details or dispatching', async t => {
   const { origin, requests } = await endpoint(t, matte, model);
-  const provider = createComfyProvider(origin, { resolve: async () => { throw Error('private details'); } });
+  const provider = createComfyProvider(origin, { resolve: () => { return promiseOf(() => { throw Error('private details'); }); } });
   await assert.rejects(provider.runLayer(extract, signal), { kind: 'unavailable', message: 'Layer source unavailable' });
-  const invalid = createComfyProvider(origin, { resolve: async () => { throw new ProviderError('failed', 'Invalid file'); } });
+  const invalid = createComfyProvider(origin, { resolve: () => { return promiseOf(() => { throw new ProviderError('failed', 'Invalid file'); }); } });
   await assert.rejects(invalid.runLayer(extract, signal), { kind: 'failed' });
   await assert.rejects(createComfyProvider(origin).runLayer(extract, signal), { kind: 'failed' });
   assert.equal(requests.length, 0);
 });
 
-test('the worker retains variant evidence and a frame remains open after regeneration', async t => {
+void test('the worker retains variant evidence and a frame remains open after regeneration', async t => {
   const png = await sharp({ create: { width: 512, height: 512, channels: 4, background: '#118855ff' } }).png().toBuffer();
   for (const frame of [true, false]) {
     const { origin } = await endpoint(t, png, model);
     const opening = { x: 14, y: 12, width: 10, height: 10 };
-    const provider = createComfyProvider(origin, { resolve: async () => frame ? { source, opening } : { source } });
+    const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => frame ? { source, opening } : { source }) });
     const input = { ...extract, workflow: { id: 'flux-variant', version: 'v2' },
       operation: { ...common, region, kind: 'regenerate', prompt: 'ornament' } };
     const rendered = await runOperation(provider, input, signal);
@@ -312,18 +313,18 @@ test('the worker retains variant evidence and a frame remains open after regener
     for (const patch of frame
       ? [{ lighting: 'silhouette-v1' }, { lightingClearance: 'clear' as const }]
       : [{ lighting: undefined }, { lightingClearance: undefined }]) {
-      const malformed = { ...provider, run: async () => ({ ...rendered, layer: { ...layer, ...patch } }) };
+      const malformed = { ...provider, run: () => promiseOf(() => ({ ...rendered, layer: { ...layer, ...patch } })) };
       await assert.rejects(runOperation(malformed, input, signal), /Layer evidence mismatch/);
     }
     if (!frame) assert.equal(layer.variant.effects?.shadow.length, rgba.length);
   }
 });
 
-test('transient source failures wait without spending retries while invalid configuration terminates', async t => {
+void test('transient source failures wait without spending retries while invalid configuration terminates', async t => {
   for (const mode of ['busy', 'missing', 'mismatch', 'concept'] as const) {
     const { origin, requests } = await endpoint(t, matte, model);
     const provider = createComfyProvider(origin, mode === 'missing' ? {} : {
-      resolve: async () => { throw Object.assign(Error('database is locked'), { errcode: 5 }); },
+      resolve: () => { return promiseOf(() => { throw Object.assign(Error('database is locked'), { errcode: 5 }); }); },
     });
     const root = mkdtempDisposableSync(join(tmpdir(), 'scenaria-layers-'));
     const db = openDatabase(join(root.path, 'queue.sqlite'));
@@ -336,7 +337,7 @@ test('transient source failures wait without spending retries while invalid conf
         operation: mode === 'concept'
           ? { kind: 'concept', prompt: 'lake', dimensions, references: [] } : extract.operation,
       }),
-      async prepare() { throw Error('Unexpected result'); },
+      prepare() { return promiseOf(() => { throw Error('Unexpected result'); }); },
       canPublish: () => false,
       publish() { throw Error('Unexpected publication'); },
     };
@@ -350,31 +351,33 @@ test('transient source failures wait without spending retries while invalid conf
   }
 });
 
-test('a completed graph is submitted only once when local processing or evidence validation fails', async t => {
+void test('a completed graph is submitted only once when local processing or evidence validation fails', async t => {
   for (const phase of ['processing', 'evidence']) {
     const { origin, requests } = await endpoint(t, matte, model);
-    const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+    const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
     const fail = () => { throw Error('local failure'); };
-    const mock = phase === 'processing'
-      ? t.mock.method(sharp.prototype, 'blur', fail)
-      : t.mock.method(OperationResult, 'safeParse', fail);
+    if (phase === 'processing') {
+      const prototype: unknown = sharp.prototype;
+      assert.ok(prototype && typeof prototype === 'object' && 'blur' in prototype && typeof prototype.blur === 'function');
+      t.mock.method(prototype, 'blur', {}).mock.mockImplementation(fail);
+    } else t.mock.method(OperationResult, 'safeParse', fail);
     try {
       await assert.rejects(provider.runLayer(extract, signal), { kind: 'failed' });
       assert.equal(requests.filter(r => r.pathname === '/prompt').length, 1);
     } finally {
-      mock.mock.restore();
+      t.mock.restoreAll();
     }
   }
 });
 
-test('lighting clearance distinguishes padded and bottom-clipped props without changing their crop', async t => {
+void test('lighting clearance distinguishes padded and bottom-clipped props without changing their crop', async t => {
   for (const y of [9, 19]) {
     const pixels = new Uint8Array(400);
     pixels[0] = 1;
     pixels[y * 20 + 10] = 255;
     const png = await sharp(pixels, { raw: { ...cropSize, channels: 1 } }).png().toBuffer();
     const { origin } = await endpoint(t, png, model);
-    const provider = createComfyProvider(origin, { resolve: async () => ({ source }) });
+    const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source })) });
     const { layer, rgba } = await provider.run(extract, signal);
     assert.equal(layer?.lightingClearance, y === 9 ? 'clear' : 'tight');
     assert.equal(layer?.variant?.alpha[0], 1);
@@ -384,7 +387,7 @@ test('lighting clearance distinguishes padded and bottom-clipped props without c
   }
 });
 
-test('lighting clearance checks eight blur radii at all four crop edges', () => {
+void test('lighting clearance checks eight blur radii at all four crop edges', () => {
   const size = { width: 100, height: 80 }; // radius 2, margin 16
   const alpha = new Uint8Array(size.width * size.height);
   for (const d of [15, 16]) {
@@ -396,7 +399,7 @@ test('lighting clearance checks eight blur radii at all four crop edges', () => 
   }
 });
 
-test('negligible mask noise is ignored only for the clearance warning', () => {
+void test('negligible mask noise is ignored only for the clearance warning', () => {
   const size = { width: 40, height: 40 };
   const alpha = new Uint8Array(size.width * size.height);
   alpha[20 * size.width + 20] = 255;
@@ -407,10 +410,10 @@ test('negligible mask noise is ignored only for the clearance warning', () => {
   }
 });
 
-test('strokes sample pixel centers', async t => {
+void test('strokes sample pixel centers', async t => {
   const { origin, uploads } = await endpoint(t, matte, model);
   const prior = { maskId: 'old', sourceId: 'art', region, alpha: mask };
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source, prior }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source, prior })) });
   await provider.runLayer({ ...extract, workflow: selectLayerWorkflow('refine'),
     operation: { ...common, kind: 'refine', maskId: 'old', marks: [
       { mode: 'keep', radius: 0.4, points: [{ x: 10.5, y: 10.5 }] },

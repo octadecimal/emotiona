@@ -10,6 +10,7 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { endpoint } from '../../../libs/scenaria/provider/tests/endpoint.ts';
 import { beginDispatch, controlJob, enqueue, reserveNext, settle } from '../../../libs/scenaria/queue/index.ts';
 import { layerProvider } from '../worker/layer-provider.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'layer-'));
@@ -26,17 +27,19 @@ const region = { x: 0, y: 0, ...dimensions };
 const png = await sharp({ create: { ...dimensions, channels: 4, background: 'white' } }).png().toBuffer();
 const workflow = { id: 'biref-cut', version: 'v4' };
 
-test('only the running claim resolves the source, even across cancellation during a read', async t => {
+void test('only the running claim resolves the source, even across cancellation during a read', async t => {
   const { db, reserved } = await fixture(t);
   const { origin, uploads } = await endpoint(t, png, 'flux1-dev-fp8.safetensors');
   let calls = 0;
-  const provider = layerProvider(db, origin, async job => {
-    calls++;
-    assert.equal(job.state, 'running');
-    assert.equal(job.claim, reserved.claim);
-    assert.equal(job.projectId, 'project');
-    db.write(tx => controlJob(tx, job.projectId, job.id, { kind: 'cancel' }));
-    return { source: new Uint8Array(32 * 16 * 4).fill(255) };
+  const provider = layerProvider(db, origin, job => {
+    return promiseOf(() => {
+      calls++;
+      assert.equal(job.state, 'running');
+      assert.equal(job.claim, reserved.claim);
+      assert.equal(job.projectId, 'project');
+      db.write(tx => controlJob(tx, job.projectId, job.id, { kind: 'cancel' }));
+      return { source: new Uint8Array(32 * 16 * 4).fill(255) };
+    });
   });
   const run = (requestId: string) => provider.run({ requestId, workflow,
     operation: { kind: 'extract', dimensions, region, sourceId: 'original' } }, new AbortController().signal);
@@ -50,7 +53,7 @@ test('only the running claim resolves the source, even across cancellation durin
   assert.equal(uploads.length, 0);
 });
 
-test('a staged variant can use a committed original and roll back independently', async t => {
+void test('a staged variant can use a committed original and roll back independently', async t => {
   const { db, reserved, store } = await fixture(t);
   const record = {
     variant: { id: 'original', sourceId: 'original', assetId: 'painting',
@@ -81,21 +84,23 @@ test('a staged variant can use a committed original and roll back independently'
   assert.equal(await store.quarantineOrphans(), 1);
   assert.deepEqual((await store.read('project', 'original')).bytes, png);
 });
-test('an active dispatch extracts a registered layer through the scoped provider', async t => {
+void test('an active dispatch extracts a registered layer through the scoped provider', async t => {
   const { db, reserved } = await fixture(t);
   const { origin, uploads } = await endpoint(t, png, 'flux1-dev-fp8.safetensors');
   const job = db.write(tx => beginDispatch(tx, reserved))!;
-  const provider = layerProvider(db, origin, async (current, operation) => {
-    assert.deepEqual(current, job);
-    assert.equal(operation.sourceId, 'original');
-    return { source: new Uint8Array(32 * 16 * 4).fill(255) };
+  const provider = layerProvider(db, origin, (current, operation) => {
+    return promiseOf(() => {
+      assert.deepEqual(current, job);
+      assert.equal(operation.sourceId, 'original');
+      return { source: new Uint8Array(32 * 16 * 4).fill(255) };
+    });
   });
   const result = await provider.run({ requestId: job.claim, workflow,
     operation: { kind: 'extract', dimensions, region, sourceId: 'original' } }, new AbortController().signal);
   assert.equal(uploads.length, 1);
   assert.equal(result.layer?.variant?.alpha.length, 32 * 16);
 });
-test('unknown, lost and damaged inputs fail before upload while busy reads wait', async t => {
+void test('unknown, lost and damaged inputs fail before upload while busy reads wait', async t => {
   const { db, dir, store, reserved } = await fixture(t);
   const job = db.write(tx => beginDispatch(tx, reserved))!;
   const { origin, uploads } = await endpoint(t, png, 'flux1-dev-fp8.safetensors');

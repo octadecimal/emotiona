@@ -102,7 +102,7 @@ export function EarlierMessages({ reader, fallback }: {
     };
   }, [fallback]);
   return reader.history.before ? <button type="button" className="ember-button" ref={button} aria-disabled={reader.loadingEarlier}
-    aria-busy={reader.loadingEarlier} onClick={reader.earlier}>Earlier messages</button> : null;
+    aria-busy={reader.loadingEarlier} onClick={() => { void reader.earlier(); }}>Earlier messages</button> : null;
 }
 
 export function HistoryControls({ reader, hideEarlier = false, earlierFallback }: {

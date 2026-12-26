@@ -49,51 +49,53 @@ export function SignIn({ session, signal, updateSession, phase, setPhase }: {
     return () => clearTimeout(timer);
   }, [limited]);
 
-  const form = <form className="sign-in-form" onSubmit={async event => {
-    event.preventDefault();
-    if (pending || limited) return;
-    setPhase(checking ? 'checking' : 'submitting');
-    setFeedback(undefined);
-    let issued: Session | undefined;
-    let nextPhase: SignInPhase;
-    try {
-      // A lost response may already have installed a valid session. Recovery
-      // is read-only, even when the form is submitted with Enter.
-      if (!checking) {
-        const fields = Object.fromEntries(new FormData(event.currentTarget));
-        issued = await read('/session', Session, signal, session.csrfToken, fields);
-      }
-      // A successful POST alone does not prove the browser kept the cookie.
-      const current = await readSession(signal);
-      if (issued) {
-        if (!current.account) return setFeedback({
-          action: 'check',
-          message: 'Scenaria accepted your sign-in, but the session was not saved. Allow cookies and check your session.',
-        });
-        if (current.account.id !== issued.account?.id || current.csrfToken !== issued.csrfToken) {
-          nextPhase = 'unconfirmed';
-          return setFeedback({
-            action: 'check', message: 'Your session changed during sign-in. Check your session before continuing.',
+  const form = <form className="sign-in-form" onSubmit={event => {
+    void (async () => {
+      event.preventDefault();
+      if (pending || limited) return;
+      setPhase(checking ? 'checking' : 'submitting');
+      setFeedback(undefined);
+      let issued: Session | undefined;
+      let nextPhase: SignInPhase;
+      try {
+        // A lost response may already have installed a valid session. Recovery
+        // is read-only, even when the form is submitted with Enter.
+        if (!checking) {
+          const fields = Object.fromEntries(new FormData(event.currentTarget));
+          issued = await read('/session', Session, signal, session.csrfToken, fields);
+        }
+        // A successful POST alone does not prove the browser kept the cookie.
+        const current = await readSession(signal);
+        if (issued) {
+          if (!current.account) return setFeedback({
+            action: 'check',
+            message: 'Scenaria accepted your sign-in, but the session was not saved. Allow cookies and check your session.',
           });
+          if (current.account.id !== issued.account?.id || current.csrfToken !== issued.csrfToken) {
+            nextPhase = 'unconfirmed';
+            return setFeedback({
+              action: 'check', message: 'Your session changed during sign-in. Check your session before continuing.',
+            });
+          }
+        } else if (!current.account) {
+          // A new guest token must survive a round trip before another POST.
+          const unchanged = current.csrfToken === session.csrfToken;
+          if (!unchanged && (await readSession(signal)).csrfToken !== current.csrfToken) {
+            return setFeedback({ action: 'check', message: 'Allow cookies for this site, then check your session again.' });
+          }
+          setFeedback({ message: unchanged && feedback === rejectedRequest
+            ? 'No active session. Sign in from your usual Scenaria address.' : 'No active session. Sign in again.' });
         }
-      } else if (!current.account) {
-        // A new guest token must survive a round trip before another POST.
-        const unchanged = current.csrfToken === session.csrfToken;
-        if (!unchanged && (await readSession(signal)).csrfToken !== current.csrfToken) {
-          return setFeedback({ action: 'check', message: 'Allow cookies for this site, then check your session again.' });
-        }
-        setFeedback({ message: unchanged && feedback === rejectedRequest
-          ? 'No active session. Sign in from your usual Scenaria address.' : 'No active session. Sign in again.' });
+        updateSession(current);
+      } catch (error) {
+        if (signal.aborted) return;
+        const failure = signInFailure(error, checking || !!issued);
+        if (failure.action === 'check') nextPhase = 'unconfirmed';
+        setFeedback(failure);
+      } finally {
+        setPhase(nextPhase);
       }
-      updateSession(current);
-    } catch (error) {
-      if (signal.aborted) return;
-      const failure = signInFailure(error, checking || !!issued);
-      if (failure.action === 'check') nextPhase = 'unconfirmed';
-      setFeedback(failure);
-    } finally {
-      setPhase(nextPhase);
-    }
+    })();
   }}>
     <div className="sign-in-field">
       <label htmlFor="sign-in-username">Username</label>

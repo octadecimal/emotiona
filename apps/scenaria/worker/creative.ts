@@ -45,7 +45,7 @@ export function creativeWorker(db: Database, root: string, {
 
   return {
     handler, resolve,
-    provider(endpoint: string): ImageOperations & Pick<ReturnType<typeof createComfyProvider>, 'probe'> {
+    provider(this: void, endpoint: string): ImageOperations & Pick<ReturnType<typeof createComfyProvider>, 'probe'> {
       if (((trial || localMaterialRouting) && new URL(endpoint).hostname !== '127.0.0.1') ||
         (localControl && (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(endpoint) || !new URL(endpoint).port))) {
         throw new Error('Comparisons require a loopback provider');

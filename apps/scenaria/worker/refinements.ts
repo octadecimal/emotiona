@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import sharp from 'sharp';
 import { ZodError } from 'zod';
-import { artworkStore, DamagedFile, getArtwork, UnknownFile, type Artwork } from '../../../libs/scenaria/artwork/index.ts';
+import { artworkStore, Artwork, DamagedFile, getArtwork, UnknownFile } from '../../../libs/scenaria/artwork/index.ts';
 import { assessPlate } from '../../../libs/scenaria/assessment/index.ts';
 import { ApprovedBreakdown, type CropTransform, type Dimensions, type OperationResult, type Region,
   type VariantRef } from '../../../libs/scenaria/contracts/index.ts';
@@ -193,9 +193,9 @@ async function stage(store: Store, project: string, spec: Publication, record: A
   const input = spec.prior ?? parent;
   // A 1900 API still reads inputVariantId to replay the original brush
   // strokes. Keep the corrected artwork that raised the issue separate.
-  const settings = JSON.parse(JSON.stringify({ ...evidence, originalId, designVariantId: design?.id,
+  const settings = Artwork.shape.settings.parse(JSON.parse(JSON.stringify({ ...evidence, originalId, designVariantId: design?.id,
     sourceBounds: independentArtwork ? crop.region : spec.sourceBounds,
-    inputVariantId: (spec.maskInput ?? input).id, reportedVariantId: spec.maskInput && input.id }));
+    inputVariantId: (spec.maskInput ?? input).id, reportedVariantId: spec.maskInput && input.id })));
   const insert = await store.stagePublication(project, {
     variant, workflow, provider, model, settings, prompt: 'prompt' in operation ? operation.prompt : record.prompt,
     references: [...new Set([input.id, operation.sourceId, ...input.maskId ? [input.maskId] : [],
@@ -318,14 +318,14 @@ export function refinementHandler(db: Database, artworkRoot: string, localRedesi
     input(job) {
       // Deny restored members before reading any provider inputs.
       if (job.comparisonId && !intent) {
-        return { async local() { return { kind: 'blocked', reason: 'unknown_workflow' }; } };
+        return { local: () => Promise.resolve({ kind: 'blocked', reason: 'unknown_workflow' }) };
       }
       let spec: Spec;
       try {
         spec = db.read(tx => frozen(tx, job.projectId, job.id));
       } catch (error) {
         if (!(error instanceof MissingReference || error instanceof SyntaxError || error instanceof ZodError)) throw error;
-        return { async local() { return { kind: 'blocked', reason: 'invalid_artwork' }; } };
+        return { local: () => Promise.resolve({ kind: 'blocked', reason: 'invalid_artwork' }) };
       }
       const trial = isTrialDesign(spec.workflow.id);
       const controlDefault = localMaterialRouting && spec.routed
@@ -333,7 +333,7 @@ export function refinementHandler(db: Database, artworkRoot: string, localRedesi
       const harnessDesign = trial || (spec.designRun && spec.workflow.id === 'flux-variant');
       const grouped = job.comparisonId || spec.comparisonId;
       if ((!grouped && trial && !localRedesign && !controlDefault) || (harnessDesign && !lookupLayer(spec.workflow))) {
-        return { async local() { return { kind: 'blocked', reason: 'unknown_workflow' }; } };
+        return { local: () => Promise.resolve({ kind: 'blocked', reason: 'unknown_workflow' }) };
       }
       if (grouped || trial || spec.designRun) {
         try {
@@ -343,17 +343,17 @@ export function refinementHandler(db: Database, artworkRoot: string, localRedesi
         } catch (error) {
           if (!(error instanceof MissingReference || error instanceof RevisionConflict || error instanceof RevisionMissing
             || error instanceof InvalidTransition || error instanceof SyntaxError || error instanceof ZodError || error instanceof ProviderError)) throw error;
-          return { async local() { return { kind: 'blocked', reason: 'invalid_artwork' }; } };
+          return { local: () => Promise.resolve({ kind: 'blocked', reason: 'invalid_artwork' }) };
         }
       }
       if (spec.color || spec.workflow.id === colorWorkflow.id) {
         if (!equal(spec.workflow, colorWorkflow)) {
-          return { async local() { return { kind: 'blocked', reason: 'unknown_workflow' }; } };
+          return { local: () => Promise.resolve({ kind: 'blocked', reason: 'unknown_workflow' }) };
         }
         return { local: () => prepare(job) };
       }
       // The old API could accept a valid stroke count with excessive area.
-      if (!brushFits(spec)) return { async local() { return { kind: 'blocked', reason: 'invalid_artwork' }; } };
+      if (!brushFits(spec)) return { local: () => Promise.resolve({ kind: 'blocked', reason: 'invalid_artwork' }) };
       const { operation, workflow, elementId } = spec;
       if (spec.designRun) return { operation, workflow, seed: spec.designRun.seed };
       const independent = workflow.id === 'flux-scenery' || workflow.id === 'flux-artwork';

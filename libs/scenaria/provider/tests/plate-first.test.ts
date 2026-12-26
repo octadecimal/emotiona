@@ -5,6 +5,7 @@ import { assessFrame } from '../../assessment/index.ts';
 import { OperationInput, OperationResult } from '../../contracts/index.ts';
 import { createComfyProvider, selectLayerWorkflow, selectRepairWorkflow } from '../index.ts';
 import { endpoint } from './endpoint.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const model = 'flux1-dev-fp8.safetensors';
 const dimensions = { width: 64, height: 48 };
@@ -30,7 +31,7 @@ function pixels(size: typeof dimensions, rgb: number, alpha = 255) {
 const encode = (rgba: Uint8Array, size: typeof dimensions) => sharp(rgba, { raw: { ...size, channels: 4 } }).png().toBuffer();
 const settings = { steps: 20, guidance: 3.5, cfg: 1, sampler: 'euler', scheduler: 'simple', denoise: 1 };
 
-test('plate-first and repair selectors retain their distinct strategies', () => {
+void test('plate-first and repair selectors retain their distinct strategies', () => {
   assert.deepEqual(selectLayerWorkflow('inpaint', scenery.workflow), scenery.workflow);
   assert.deepEqual(selectLayerWorkflow('regenerate', artwork.workflow), artwork.workflow);
   assert.deepEqual(selectLayerWorkflow('regenerate', artwork.workflow, 'latest'), artwork.workflow);
@@ -46,11 +47,13 @@ async function generate(t: TestContext, request: OperationInput,
   png: Buffer, concept: Uint8Array, render: typeof dimensions, frameOpening?: typeof opening) {
   const { origin, submitted, requests } = await endpoint(t, png, model);
   let resolutions = 0;
-  const provider = createComfyProvider(origin, { resolve: async (operation, cancellation) => {
-    assert.deepEqual(operation, request.operation);
-    assert.equal(cancellation, signal);
-    resolutions++;
-    return { source: concept, ...(frameOpening && { opening: frameOpening }) };
+  const provider = createComfyProvider(origin, { resolve: (operation, cancellation) => {
+    return promiseOf(() => {
+      assert.deepEqual(operation, request.operation);
+      assert.equal(cancellation, signal);
+      resolutions++;
+      return { source: concept, ...(frameOpening && { opening: frameOpening }) };
+    });
   } });
   const result = await provider.run(request, signal);
   assert.equal(resolutions, 1);
@@ -76,7 +79,7 @@ async function generate(t: TestContext, request: OperationInput,
   return { graph, result, layer };
 }
 
-test('full-size scenery is identical across different concept rasters and preserves the approved regions as evidence', async t => {
+void test('full-size scenery is identical across different concept rasters and preserves the approved regions as evidence', async t => {
   const rgba = pixels(dimensions, 49);
   const png = await encode(rgba, dimensions);
   const first = await generate(t, scenery, png, pixels(dimensions, 1), dimensions, opening);
@@ -91,7 +94,7 @@ test('full-size scenery is identical across different concept rasters and preser
 });
 
 for (const frame of [false, true]) {
-  test('independent ' + (frame ? 'frame' : 'prop') + ' registers generated RGB and coverage to the approved crop', async t => {
+  void test('independent ' + (frame ? 'frame' : 'prop') + ' registers generated RGB and coverage to the approved crop', async t => {
     const request = frame ? OperationInput.parse({ ...artwork,
       operation: { ...artwork.operation, prompt: 'One brass rectangular frame with an open center, plain gray background' },
     }) : artwork;
@@ -143,11 +146,11 @@ for (const frame of [false, true]) {
   });
 }
 
-test('independent generation still requires resolver validation and installed workflow dependencies', async t => {
+void test('independent generation still requires resolver validation and installed workflow dependencies', async t => {
   const png = await encode(pixels(dimensions, 49), dimensions);
   const { origin, fake, requests } = await endpoint(t, png, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: pixels(dimensions, 1) }) });
-  const denied = createComfyProvider(origin, { resolve: async () => ({ source: pixels(dimensions, 1).subarray(4) }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: pixels(dimensions, 1) })) });
+  const denied = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: pixels(dimensions, 1).subarray(4) })) });
   await assert.rejects(denied.run(scenery, signal), { kind: 'failed', message: 'Expected an opaque source' });
   await assert.rejects(createComfyProvider(origin).run(artwork, signal), { kind: 'failed' });
   assert.deepEqual(requests, []);
@@ -163,18 +166,18 @@ test('independent generation still requires resolver validation and installed wo
   assert.ok(requests.every(({ pathname }) => !['/upload/image', '/prompt'].includes(pathname)));
 });
 
-test('rejects a scenery response of the wrong size and an artwork opening outside its registered crop', async t => {
+void test('rejects a scenery response of the wrong size and an artwork opening outside its registered crop', async t => {
   const png = await encode(pixels({ width: 32, height: 32 }, 49), { width: 32, height: 32 });
   const { origin, requests } = await endpoint(t, png, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({
     source: pixels(dimensions, 1), opening: { ...opening, x: region.x - 1 },
-  }) });
+  })) });
   await assert.rejects(provider.run(artwork, signal), { kind: 'failed', message: 'Opening must fit inside the crop' });
   assert.deepEqual(requests, []);
   await assert.rejects(provider.run(scenery, signal), { kind: 'failed', message: 'Unexpected workflow format or dimensions' });
 });
 
-test('maps an asymmetric generated frame and its real aperture to the approved crop and opening', async t => {
+void test('maps an asymmetric generated frame and its real aperture to the approved crop and opening', async t => {
   const dimensions = { width: 192, height: 128 };
   const region = { x: 30, y: 20, width: 120, height: 96 };
   const opening = { x: 48, y: 55, width: 76, height: 40 };
@@ -214,11 +217,11 @@ test('maps an asymmetric generated frame and its real aperture to the approved c
   assert.ok(new Set(Array.from({ length: 30 }, (_, y) => unmasked[at(1, y + 34) * 4 + 1])).size > 20);
 });
 
-test('rejects a filled matte with no reliable frame opening as a failed artwork result', async t => {
+void test('rejects a filled matte with no reliable frame opening as a failed artwork result', async t => {
   const render = { width: 768, height: 512 };
   const png = await encode(pixels(render, 74), render);
   const { origin, requests } = await endpoint(t, png, model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: pixels(dimensions, 1), opening }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: pixels(dimensions, 1), opening })) });
   await assert.rejects(provider.run(artwork, signal), {
     kind: 'failed', message: 'Generated frame has no measurable four-sided opening',
   });
@@ -227,7 +230,7 @@ test('rejects a filled matte with no reliable frame opening as a failed artwork 
 });
 
 for (const shape of ['noisy', 'rounded'] as const) {
-  test('fits the rail consensus around a ' + shape + ' opening without a wide gap or backing stub', async t => {
+  void test('fits the rail consensus around a ' + shape + ' opening without a wide gap or backing stub', async t => {
     const dimensions = { width: 256, height: 192 };
     const region = { x: 12, y: 12, width: 192, height: 144 };
     const opening = { x: 36, y: 65, width: 144, height: 68 };
@@ -266,7 +269,7 @@ for (const shape of ['noisy', 'rounded'] as const) {
   });
 }
 
-test('rejects an aperture surrounded by rails too thin to fit the approved margins', async t => {
+void test('rejects an aperture surrounded by rails too thin to fit the approved margins', async t => {
   const render = { width: 768, height: 512 };
   const rgba = pixels(render, 74, 0);
   for (let y = 96; y < 416; y++) {
@@ -275,13 +278,13 @@ test('rejects an aperture surrounded by rails too thin to fit the approved margi
     }
   }
   const { origin } = await endpoint(t, await encode(rgba, render), model);
-  const provider = createComfyProvider(origin, { resolve: async () => ({ source: pixels(dimensions, 1), opening }) });
+  const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: pixels(dimensions, 1), opening })) });
   await assert.rejects(provider.run(artwork, signal), {
     kind: 'failed', message: 'Generated frame has no measurable four-sided opening',
   });
 });
 
-test('artwork v2 rejects a tiny or competing silhouette after sampling', async t => {
+void test('artwork v2 rejects a tiny or competing silhouette after sampling', async t => {
   const render = { width: 768, height: 512 };
   for (const boxes of [
     [{ x: 340, y: 396, width: 90, height: 54 }],
@@ -295,7 +298,7 @@ test('artwork v2 rejects a tiny or competing silhouette after sampling', async t
     }
     const png = await encode(rgba, render);
     const { origin, requests } = await endpoint(t, png, model);
-    const provider = createComfyProvider(origin, { resolve: async () => ({ source: pixels(dimensions, 1) }) });
+    const provider = createComfyProvider(origin, { resolve: () => promiseOf(() => ({ source: pixels(dimensions, 1) })) });
     await assert.rejects(provider.run(artwork, signal), {
       kind: 'failed', message: 'Generated prop has no usable single silhouette',
     });
@@ -304,7 +307,7 @@ test('artwork v2 rejects a tiny or competing silhouette after sampling', async t
   }
 });
 
-test('artwork v2 preserves a slender connected prop in a small registered crop', async t => {
+void test('artwork v2 preserves a slender connected prop in a small registered crop', async t => {
   const render = { width: 768, height: 512 };
   const rgba = pixels(render, 74, 0);
   for (let y = 50; y < 450; y++) {
@@ -326,7 +329,7 @@ for (const { name, liner, panelColor, bevel } of [
   { name: 'preserves a dark neutral bevel', liner: [160, 158, 154], panelColor: [249, 246, 240], bevel: true },
   { name: 'preserves a pale neutral bevel', liner: [239, 235, 231], panelColor: [167, 165, 161], bevel: true },
 ]) {
-  test('artwork v2 ' + name + ' while preserving ornament and Keep RGB', async t => {
+  void test('artwork v2 ' + name + ' while preserving ornament and Keep RGB', async t => {
     const dimensions = { width: 192, height: 128 };
     const region = { x: 30, y: 20, width: 144, height: 96 };
     const opening = { x: 52, y: 43, width: 100, height: 52 };

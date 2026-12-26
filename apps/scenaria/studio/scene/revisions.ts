@@ -38,9 +38,10 @@ export function revisions(request: (path: string, body?: object) => Promise<Resp
     const response = await request(path, body);
     if (response.ok) return response.json();
     if (response.status === 409) {
-      const data = await response.json();
-      if (data.code === 'locked') throw new Rejected(lockedRestore);
-      throw changedScene(BuiltScene.parse(data.saved));
+      const data = z.object({ code: z.unknown().optional(), saved: z.unknown().optional() })
+        .safeParse(await response.json()).data;
+      if (data?.code === 'locked') throw new Rejected(lockedRestore);
+      throw changedScene(BuiltScene.parse(data?.saved));
     }
     if (response.status === 400) throw new Rejected('Invalid request. Check the values and try again.');
     if ([401, 403, 404].includes(response.status)) {
@@ -51,7 +52,7 @@ export function revisions(request: (path: string, body?: object) => Promise<Resp
   return {
     async open() { return z.object({ scene: BuiltScene }).parse(await send('')).scene; },
     async list() { return entry.array().parse(await send('/history')); },
-    async compare(id: string) { return review.parse(await send('/history/' + Id.parse(id))); },
+    async compare(this: void, id: string) { return review.parse(await send('/history/' + Id.parse(id))); },
     async save(write: Write) {
       const reply = await send(write.path, write.body);
       if (write.path === '/history') {

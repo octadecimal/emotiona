@@ -312,9 +312,9 @@ function Tour({ listing, session, pictures, tours, exit, play }: Props & { play:
             <Button data-first tone="primary" onClick={player.explore}>Try it in this sample</Button>
             {next && <Button aria-disabled={still} onClick={() => { if (!still) onward(); }}>{next}</Button>}
           </>}
-          <div className="tour-actions"><Button tone="quiet" onClick={player.replay}>Replay</Button>{leave}</div>
+          <div className="tour-actions"><Button tone="quiet" onClick={() => { void player.replay(); }}>Replay</Button>{leave}</div>
         </div> : status === 'failed' ? <div className="tour-actions" key="failed">
-          <Button data-first tone="primary" onClick={player.replay}>Replay</Button>{leave}
+          <Button data-first tone="primary" onClick={() => { void player.replay(); }}>Replay</Button>{leave}
         </div> : <div className="tour-actions" key="moves">
           <Button aria-disabled={still || !index} onClick={() => { if (!still) void player.back(); }}>Back</Button>
           <Button data-first aria-disabled={still} onClick={() => { if (!still) void player.toggle(); }}>

@@ -32,7 +32,7 @@ function database(t: TestContext) {
   return { path, connect };
 }
 
-test("each connection uses WAL, foreign keys and a bounded busy timeout", (t) => {
+void test("each connection uses WAL, foreign keys and a bounded busy timeout", (t) => {
   const { connect } = database(t);
   for (const db of [connect(), connect()]) {
     db.read((tx) => {
@@ -44,7 +44,7 @@ test("each connection uses WAL, foreign keys and a bounded busy timeout", (t) =>
   }
 });
 
-test("migrations apply once in ID order across restarts and reject invalid history", (t) => {
+void test("migrations apply once in ID order across restarts and reject invalid history", (t) => {
   const { connect } = database(t);
   const db = connect();
   db.migrate(migrations.toReversed());
@@ -74,7 +74,7 @@ test("migrations apply once in ID order across restarts and reject invalid histo
   );
 });
 
-test("failed schema changes and their migration records roll back together", (t) => {
+void test("failed schema changes and their migration records roll back together", (t) => {
   const { connect } = database(t);
   const db = connect();
   assert.throws(() => db.migrate([...migrations, { id: 3, sql: "DROP TABLE missing" }]), /missing/);
@@ -100,7 +100,7 @@ function submit(tx: Transaction) {
   appendEvent(tx, "next", "submitted");
 }
 
-test("an exception rolls back project, job and event, including sequence allocation", (t) => {
+void test("an exception rolls back project, job and event, including sequence allocation", (t) => {
   const { connect } = database(t);
   const db = connect();
   db.migrate(migrations);
@@ -117,7 +117,7 @@ test("an exception rolls back project, job and event, including sequence allocat
   assert.deepEqual(db.read(state), { projects: 2, jobs: 2, cursor: 1 });
 });
 
-test("a failed deferred constraint at commit also rolls back the journal", (t) => {
+void test("a failed deferred constraint at commit also rolls back the journal", (t) => {
   const { connect } = database(t);
   const db = connect();
   db.migrate(migrations);
@@ -132,7 +132,7 @@ test("a failed deferred constraint at commit also rolls back the journal", (t) =
   assert.deepEqual(db.read(state), { projects: 1, jobs: 1, cursor: 0 });
 });
 
-test("a reader sees one snapshot and can replay across the commit boundary", (t) => {
+void test("a reader sees one snapshot and can replay across the commit boundary", (t) => {
   const { connect } = database(t);
   const writer = connect();
   writer.migrate(migrations);
@@ -161,7 +161,7 @@ test("a reader sees one snapshot and can replay across the commit boundary", (t)
   );
 });
 
-test("replay is strictly after the project cursor and preserves opaque text", (t) => {
+void test("replay is strictly after the project cursor and preserves opaque text", (t) => {
   const { connect } = database(t);
   const db = connect();
   db.migrate([]);
@@ -182,7 +182,7 @@ test("replay is strictly after the project cursor and preserves opaque text", (t
   });
 });
 
-test("only the synchronous callback may use its handle or finish the transaction", (t) => {
+void test("only the synchronous callback may use its handle or finish the transaction", (t) => {
   const { connect } = database(t);
   const db = connect();
   db.migrate(migrations);
@@ -207,7 +207,7 @@ test("only the synchronous callback may use its handle or finish the transaction
   assert.deepEqual(db.read(state), { projects: 1, jobs: 1, cursor: 0 });
 });
 
-test("a blocked writer times out before running its callback and can try again", (t) => {
+void test("a blocked writer times out before running its callback and can try again", (t) => {
   const { connect } = database(t);
   const writer = connect();
   writer.migrate(migrations);
@@ -221,10 +221,10 @@ test("a blocked writer times out before running its callback and can try again",
   assert.deepEqual(writer.read(state), { projects: 2, jobs: 2, cursor: 1 });
 });
 
-test("two processes migrate a fresh file and only one claims the job and publishes", (t) =>
+void test("two processes migrate a fresh file and only one claims the job and publishes", (t) =>
   raceClaims(database(t)));
 
-test("two processes reopen during WAL recovery without losing committed rows", async (t) => {
+void test("two processes reopen during WAL recovery without losing committed rows", async (t) => {
   const target = database(t);
   const path = target.path + ".source";
   const source = new DatabaseSync(path);
@@ -257,12 +257,12 @@ async function raceClaims({ path, connect }: ReturnType<typeof database>) {
       children.map(async (child, index) => {
         const message = once(child, "message", { signal: AbortSignal.timeout(10000) });
         if (command) child.send(command);
-        const [result] = await Promise.race([
+        const result: unknown = (await Promise.race([
           message,
           exits[index]!.then(() => {
             throw new Error(`Process ${child.pid} exited before replying`);
           }),
-        ]);
+        ]))[0];
         return result;
       }),
     );

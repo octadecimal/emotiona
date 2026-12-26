@@ -239,7 +239,7 @@ export function createPlayer({ steps, hands, restage, held, reduced, onward }: {
 
   return {
     state: () => state,
-    subscribe(listener: () => void) {
+    subscribe(this: void, listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
@@ -261,7 +261,7 @@ export function createPlayer({ steps, hands, restage, held, reduced, onward }: {
       if (state.status === 'yours') return go(state.step, 'rebuilding');
       set({ status: state.status === 'playing' ? 'paused' : 'playing' });
     },
-    pause() {
+    pause(this: void) {
       if (state.status === 'playing') set({ status: 'paused' });
       if (state.onward) set({ onward: 'paused' });
     },
@@ -276,7 +276,7 @@ export function createPlayer({ steps, hands, restage, held, reduced, onward }: {
     look() {
       if (state.status === 'yours' && finished() !== state.done) set({ done: finished() });
     },
-    explore() {
+    explore(this: void) {
       stop();
       set({ status: 'exploring', onward: undefined });
     },

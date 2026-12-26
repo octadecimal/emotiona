@@ -1,3 +1,4 @@
+import { Session } from '../../studio/home/http.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { drawSteps, wider } from '../../studio/tours/draw-steps.ts';
 import { tours } from '../../studio/tours/list.ts';
@@ -24,7 +25,7 @@ async function home(page: Page, { width = 1440, height = 900, reduced = false, l
   await page.setViewportSize({ width, height });
   if (local || generationDisabled) await page.route('**/session', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), ...(local && { localMaterialRouting: true }), ...(generationDisabled && { generationDisabled }) } });
+    await route.fulfill({ response, json: { ...Session.parse(await response.json()), ...(local && { localMaterialRouting: true }), ...(generationDisabled && { generationDisabled }) } });
   });
   await page.goto(url);
   await page.getByLabel('Username').fill('artist');
@@ -40,12 +41,12 @@ async function start(page: Page) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.evaluate(() => {
     const clicks: string[][] = [];
-    Object.assign(window, { clicks });
+    window.scenariaTestClicks = clicks;
     addEventListener('click', ({ isTrusted, target }) => {
       const control = !isTrusted && target instanceof Element && target.closest('.tour-stage button');
       if (!control) return;
-      const step = document.querySelector('.tour-count')!.textContent!.match(/(\d+) of/)![1]!;
-      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent!]);
+      const step = document.querySelector('.tour-count')!.textContent.match(/(\d+) of/)![1]!;
+      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent]);
     }, true);
   });
   const kept = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
@@ -62,7 +63,7 @@ async function start(page: Page) {
     expect(requests.filter(request => !/^GET \/(assets\/|session$)/.test(request))).toEqual([]);
     expect(await kept()).toBe(before);
     await expect(page.locator('[data-first-sample]')).toHaveCount(rebuilt ? 0 : 1);
-    return page.evaluate(() => (window as unknown as { clicks: string[][] }).clicks);
+    return page.evaluate(() => window.scenariaTestClicks);
   };
 }
 const at = (page: Page, number: number, timeout?: number) =>
@@ -97,8 +98,9 @@ const clear = (page: Page) => expect(async () => {
 
 /** How wide the outline is in each half of Side by side, in source pixels, and what is painted at a place in the room. */
 const compared = (page: Page, spot = { x: 0, y: 0 }) => page.locator('.shape-step[data-view="review"] .shape-pad').evaluate((node, spot) => {
-  const { width, height } = node as HTMLCanvasElement;
-  const { data } = (node as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height);
+  if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+    const { width, height } = node;
+  const { data } = node.getContext('2d')!.getImageData(0, 0, width, height);
   return [0, width / 2].map(left => {
     // The room is a plain ground, so anything else inside it is the prop.
     const pixel = (x: number, y: number) => [...data.subarray(4 * (y * width + x), 4 * (y * width + x) + 4)];
@@ -183,9 +185,9 @@ test('at normal motion the tour plays to the end by itself, and the sample can b
   // Every place the slider goes, because a slow machine misses most of them between two looks.
   await page.evaluate(() => {
     const widths = new Set<string>();
-    Object.assign(window, { widths });
+    window.scenariaTestWidths = widths;
     new MutationObserver(changes => {
-      for (const { target } of changes) if ((target as Element).matches('input[type="range"]')) widths.add((target as Element).getAttribute('value')!);
+      for (const { target } of changes) if (target instanceof Element && target.matches('input[type="range"]')) widths.add(target.getAttribute('value')!);
     }).observe(document, { subtree: true, attributeFilter: ['value'] });
   });
   const steps = new Set<string>();
@@ -201,7 +203,7 @@ test('at normal motion the tour plays to the end by itself, and the sample can b
   steps.add((await card(page).getByRole('heading').textContent())!);
   expect([...steps]).toEqual([...drawSteps.map(step => step.title), 'That’s a drawn change']);
   // The slider moved along its range.
-  expect(await page.evaluate(() => (window as unknown as { widths: Set<string> }).widths.size)).toBeGreaterThan(20);
+  expect(await page.evaluate(() => window.scenariaTestWidths.size)).toBeGreaterThan(20);
   await expect(variant(page)).toHaveValue('sample-job-1-result');
   named(await finish());
 
@@ -413,7 +415,7 @@ async function typing(page: Page, first: () => Promise<unknown> = async () => {}
   await expect(async () => {
     await page.clock.runFor(100);
     // This never waits. A read that times out on a slow machine lets the step end unseen.
-    [typed] = await page.getByLabel('Refinement prompt').evaluateAll(fields => fields.map(field => (field as HTMLTextAreaElement).value));
+    [typed] = await page.getByLabel('Refinement prompt').evaluateAll(fields => fields.map(field => field instanceof HTMLTextAreaElement ? field.value : ''));
     expect(typed).toMatch(/^Give/);
   }).toPass({ intervals: [10] });
   // Words are still to come, so the step is still acting.
@@ -472,11 +474,12 @@ for (const [account, limits] of [['hosted', {}], ['hosted, with generation off',
   const local = account === 'local';
   test('drawing runs only in the local app, which an account that is ' + account + (local ? ' doesn’t need to hear' : ' sees and hears once'), async ({ page }) => {
     await page.addInitScript(() => {
-      const draw = CanvasRenderingContext2D.prototype.putImageData as (...values: unknown[]) => void;
-      Object.assign(window, { drawings: 0 });
+      const draw: unknown = Reflect.get(CanvasRenderingContext2D.prototype, 'putImageData');
+      if (typeof draw !== 'function') throw new Error('Expected a native canvas method');
+      window.scenariaTestDrawings = 0;
       Object.assign(CanvasRenderingContext2D.prototype, { putImageData(this: CanvasRenderingContext2D, ...values: unknown[]) {
-        (window as unknown as { drawings: number }).drawings++;
-        draw.apply(this, values);
+        window.scenariaTestDrawings++;
+        Reflect.apply(draw, this, values);
       } });
     });
     await home(page, { reduced: true, ...limits });
@@ -490,7 +493,7 @@ for (const [account, limits] of [['hosted', {}], ['hosted, with generation off',
     await expect(card(page).locator('.tour-aside')).toHaveText(local ? [] : [localOnly]);
     await expect(spoken(page)).toHaveText(['Step 1 of 8. ' + drawSteps[0]!.title + '. ' + drawSteps[0]!.body, ...local ? [] : [localOnly]].join(' '));
     // The two pictures are drawn once, whatever changes on the card.
-    const drawings = () => page.evaluate(() => (window as unknown as { drawings: number }).drawings);
+    const drawings = () => page.evaluate(() => window.scenariaTestDrawings);
     const before = await drawings();
     await page.locator('.tour-stage .brand').click();
     await expect(status(page)).toHaveText(/^Your turn/);
@@ -513,8 +516,9 @@ test('Side by side shows whole titles in a narrow canvas', async ({ page }) => {
   const pad = page.locator('.shape-step[data-view="review"] .shape-pad');
   /** How many rows of light text there are above each room. */
   const titles = () => pad.evaluate(node => {
-    const { width, height } = node as HTMLCanvasElement;
-    const { data } = (node as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height);
+    if (!(node instanceof HTMLCanvasElement)) throw new Error('Expected the canvas');
+    const { width, height } = node;
+    const { data } = node.getContext('2d')!.getImageData(0, 0, width, height);
     return [0, width / 2].map(left => {
       const x = Math.round(left + width / 4);
       // The room's plain ground starts below its title.

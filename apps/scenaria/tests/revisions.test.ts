@@ -5,6 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { z } from 'zod';
+import { BuiltScene } from '../../../libs/scenaria/contracts/index.ts';
 import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { eventsAfter, openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount, projectMigrations } from '../../../libs/scenaria/projects/index.ts';
@@ -13,7 +15,7 @@ import {
   RevisionMissing, snapshot,
 } from '../../../libs/scenaria/revisions/index.ts';
 import { manualIdleMs } from '../../../libs/scenaria/revisions/changes.ts';
-import { LockError, type Edit } from '../../../libs/scenaria/scene/index.ts';
+import { EditCommand, LockError, type Edit } from '../../../libs/scenaria/scene/index.ts';
 import { seedArtwork } from './revision-fixture.ts';
 
 async function fixture(t: TestContext) {
@@ -45,7 +47,7 @@ async function fixture(t: TestContext) {
 const move = { type: 'MoveElement', position: { x: 10, y: 12 } } as const;
 const hide = { type: 'SetVisibility', visible: false } as const;
 
-test('initialization retries match the committed JSON document', async t => {
+void test('initialization retries match the committed JSON document', async t => {
   const { command, start, read } = await fixture(t);
   command.document.layouts.landscape.placements.left!.position.x = -0;
   const first = start();
@@ -57,18 +59,18 @@ for (const [name, fields] of [
   ['undefined optional field', { edit: move, expected: undefined }],
   ['negative zero', { edit: { type: 'MoveElement', position: { x: -0, y: 1 } } }],
 ] as const) {
-  test('replaying an edit matches its JSON receipt with ' + name, async t => {
+  void test('replaying an edit matches its JSON receipt with ' + name, async t => {
     const { db, scope, start, read } = await fixture(t);
     const input = { commandId: 'move', expectedRevision: start().scene.revisionId, target: 'left', ...fields };
     const apply = () => db.write(tx => editScene(tx, scope, input));
     const first = apply();
     assert.deepEqual(apply(), first);
-    assert.deepEqual(db.write(tx => editScene(tx, scope, JSON.parse(JSON.stringify(input)))), first);
+    assert.deepEqual(db.write(tx => editScene(tx, scope, EditCommand.parse(JSON.parse(JSON.stringify(input))))), first);
     assert.deepEqual(read(), { scene: first.scene, cursor: 2 });
   });
 }
 
-test('a stale manual edit hitting a lock returns the saved scene before offering confirmation', async t => {
+void test('a stale manual edit hitting a lock returns the saved scene before offering confirmation', async t => {
   const { start, save, read } = await fixture(t);
   const locked = save('lock', start().scene.revisionId, { type: 'SetLock', lock: 'all' }).scene;
   const saved = save('right', locked.revisionId, move, 'right').scene;
@@ -79,7 +81,7 @@ test('a stale manual edit hitting a lock returns the saved scene before offering
   assert.deepEqual(read(), { scene: saved, cursor: 3 });
 });
 
-test('restore preserves current locks and leaves lock changes to explicit artist commands', async t => {
+void test('restore preserves current locks and leaves lock changes to explicit artist commands', async t => {
   const { db, scope, start, save, read } = await fixture(t);
   const first = start().scene;
   const moved = save('move', first.revisionId, move, 'right').scene;
@@ -101,7 +103,7 @@ test('restore preserves current locks and leaves lock changes to explicit artist
   assert.deepEqual(read(), { scene: again, cursor: 6 });
 });
 
-test('competing writers serialize on one head and return the winner to the loser', async t => {
+void test('competing writers serialize on one head and return the winner to the loser', async t => {
   const { path, scope, start, read } = await fixture(t);
   const expectedRevision = start().scene.revisionId;
   const contenders = [10, 20].map(x => {
@@ -115,7 +117,7 @@ test('competing writers serialize on one head and return the winner to the loser
   const results = await Promise.all(contenders.map(async ({ worker, exit }) => {
     const reply = once(worker, 'message');
     worker.postMessage('go');
-    const [result] = await reply;
+    const result = z.object({ committed: z.boolean(), scene: BuiltScene }).parse((await reply)[0]);
     assert.deepEqual(await exit, [0]);
     return result;
   }));
@@ -123,7 +125,7 @@ test('competing writers serialize on one head and return the winner to the loser
   for (const result of results) assert.deepEqual(read(), { scene: result.scene, cursor: 2 });
 });
 
-test('an event write failure rolls back the new head and frees its command ID for retry', async t => {
+void test('an event write failure rolls back the new head and frees its command ID for retry', async t => {
   const { db, start, save, read } = await fixture(t);
   const { scene } = start();
   db.write(tx => tx.run(`CREATE TRIGGER fail_event BEFORE INSERT ON event_journal
@@ -136,7 +138,7 @@ test('an event write failure rolls back the new head and frees its command ID fo
   assert.deepEqual(read(), { scene: retry.scene, cursor: 2 });
 });
 
-test('worker rollback, exact replay and a fresh connection recover one ordered scene and event per save', async t => {
+void test('worker rollback, exact replay and a fresh connection recover one ordered scene and event per save', async t => {
   const { db, scope, projectId, path, start, save, read, command, plan } = await fixture(t);
   assert.throws(() => db.write(tx => {
     initialize(tx, scope, plan, command, 'prompt-1');
@@ -158,14 +160,14 @@ test('worker rollback, exact replay and a fresh connection recover one ordered s
   try {
     assert.deepEqual(fresh.read(tx => openScene(tx, scope)), { scene: last.scene, cursor: 3 });
     const events = fresh.read(tx => eventsAfter(tx, projectId, 0));
-    assert.deepEqual(events.map(e => JSON.parse(e.payload)), [first, second, last].map(({ scene }) =>
+  assert.deepEqual(events.map((e): unknown => JSON.parse(e.payload)), [first, second, last].map(({ scene }) =>
       ({ type: 'revision', revisionId: scene.revisionId, sceneId: scene.sceneId })));
   } finally {
     fresh.close();
   }
 });
 
-test('independent late art survives movement, competing choices and overlapping or unknown bases conflict', async t => {
+void test('independent late art survives movement, competing choices and overlapping or unknown bases conflict', async t => {
   const { other, scope, start, save, read, alternate } = await fixture(t);
   const base = start().scene.revisionId;
   save('move', base, move);
@@ -185,7 +187,7 @@ test('independent late art survives movement, competing choices and overlapping 
   assert.equal(independent.scene.variants.at(-1)?.id, alternate.id);
 });
 
-test('validate every variant including inactive bindings, masks, sources and linked effects', async t => {
+void test('validate every variant including inactive bindings, masks, sources and linked effects', async t => {
   const { db, scope, start, command, plan, alternate, save, read } = await fixture(t);
   assert.throws(() => db.write(tx => initialize(tx, scope, { ...plan, conceptId: 'foreign' }, command,
     'prompt-1')), RevisionMissing);
@@ -204,7 +206,7 @@ test('validate every variant including inactive bindings, masks, sources and lin
   assert.equal(read().cursor, 1);
 });
 
-test('restoring registered pivots, sprite order and effects uses only one new revision', async t => {
+void test('restoring registered pivots, sprite order and effects uses only one new revision', async t => {
   const { db, scope, start, save, alternate, read } = await fixture(t);
   const original = start().scene;
   const pivot = save('pivot', original.revisionId, {
@@ -225,7 +227,7 @@ test('restoring registered pivots, sprite order and effects uses only one new re
   assert.deepEqual(read(), { scene: restored, cursor: 6 });
 });
 
-test('restore an inactive pivot without selecting locked artwork', async t => {
+void test('restore an inactive pivot without selecting locked artwork', async t => {
   const { db, scope, start, save, alternate } = await fixture(t);
   const original = start().scene;
   const selected = save('choose', original.revisionId, {
@@ -242,7 +244,7 @@ test('restore an inactive pivot without selecting locked artwork', async t => {
   assert.deepEqual(restored, { ...locked, revisionId: restored.revisionId });
 });
 
-test('group manual saves after idle, keep prompt and named points, restore in both directions', async t => {
+void test('group manual saves after idle, keep prompt and named points, restore in both directions', async t => {
   const { db, scope, start, save, read, alternate } = await fixture(t);
   t.mock.timers.enable({ apis: ['Date'], now: 10000 });
   const first = start().scene;
@@ -274,7 +276,7 @@ test('group manual saves after idle, keep prompt and named points, restore in bo
   assert.equal(read().cursor, 6);
 });
 
-test('restore cannot overwrite a changed head, bypass a lock or partly restore incompatible structure', async t => {
+void test('restore cannot overwrite a changed head, bypass a lock or partly restore incompatible structure', async t => {
   const { db, scope, start, save, read } = await fixture(t);
   const base = start().scene.revisionId;
   const a = save('a', base, move);
@@ -292,7 +294,7 @@ test('restore cannot overwrite a changed head, bypass a lock or partly restore i
   assert.deepEqual(read(), { scene: unlocked.scene, cursor: 5 });
 });
 
-test('the receipt identifies a rebase even after intervening edits cancel out and the response is lost', async t => {
+void test('the receipt identifies a rebase even after intervening edits cancel out and the response is lost', async t => {
   const { start, save } = await fixture(t);
   const base = start().scene.revisionId;
   const hidden = save('hide', base, hide, 'right').scene;

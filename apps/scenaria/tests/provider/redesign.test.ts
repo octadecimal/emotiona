@@ -10,6 +10,7 @@ import { enqueue, getJob, queueMigrations } from '../../../../libs/scenaria/queu
 import { designPrompt, matchesDesign } from '../../../../libs/scenaria/provider/design.ts';
 import { createComfyProvider, selectLayerWorkflow, selectRepairWorkflow } from '../../../../libs/scenaria/provider/index.ts';
 import { endpoint } from '../../../../libs/scenaria/provider/tests/endpoint.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const checkpoint = 'flux1-dev-fp8.safetensors';
 const controlNet = 'flux1-dev-controlnet-union-pro-2.0.safetensors';
@@ -24,14 +25,14 @@ const operation = { kind: 'regenerate', sourceId: 'tile', dimensions, region, pr
 const source = Buffer.alloc(dimensions.width * dimensions.height * 4, 255);
 const prior = { sourceId: 'tile', region, maskId: 'coverage', alpha: Buffer.alloc(region.width * region.height) };
 for (let y = 8; y < 28; y++) prior.alpha.fill(255, y * region.width + 8, y * region.width + 56);
-const resolve = async () => ({ source, prior });
+const resolve = () => promiseOf(() => ({ source, prior }));
 const signal = new AbortController().signal;
 const pixels = Buffer.alloc(render.width * render.height * 4, Buffer.of(8, 40, 150, 0));
 for (let y = 96; y < 336; y++) pixels.fill(Buffer.of(0, 0, 255, 255),
   4 * (y * render.width + 96), 4 * (y * render.width + 672));
 const png = await sharp(pixels, { raw: { ...render, channels: 4 } }).png().toBuffer();
 
-test('redesign families require explicit selection and upgrade independently', async t => {
+void test('redesign families require explicit selection and upgrade independently', async t => {
   const { provider, requests } = await endpoint(t, png, checkpoint);
   for (const workflow of [control, kontext]) {
     const old = { ...workflow, version: 'v0' };
@@ -49,7 +50,7 @@ test('redesign families require explicit selection and upgrade independently', a
 
 for (const workflow of [control, kontext]) {
   const edges = workflow === control;
-  test(workflow.id + ' sends the registered guide and retains family-specific evidence and RGB', async t => {
+  void test(workflow.id + ' sends the registered guide and retains family-specific evidence and RGB', async t => {
     const { origin, uploads, submitted, fake } = await endpoint(t, png, checkpoint);
     // Neither method requires the other method's files.
     fake.files.delete(edges ? 'diffusion_models' : 'controlnet');
@@ -110,7 +111,7 @@ for (const workflow of [control, kontext]) {
     }
   });
 
-  test(workflow.id + ' rejects mismatched output dimensions', async t => {
+  void test(workflow.id + ' rejects mismatched output dimensions', async t => {
     const wrong = await sharp(png).resize(768, 432).png().toBuffer();
     const { origin } = await endpoint(t, wrong, checkpoint);
     const provider = createComfyProvider(origin, { resolve, localRedesign: true });
@@ -133,7 +134,7 @@ async function queued(t: TestContext, workflow: typeof control, beforeRecheck?: 
   const job = db.write(tx => enqueue(tx, 'project', 'redesign', {}));
   const handler: Handler = {
     input: () => ({ workflow, operation, seed: 42 }),
-    async prepare() { return { kind: 'advance', progress: 1, checkpoint: {} }; },
+    prepare() { return promiseOf(() => { return { kind: 'advance', progress: 1, checkpoint: {} }; }); },
     canPublish: () => true, publish: () => undefined,
   };
   const read = () => db.read(tx => getJob(tx, 'project', job.id))!;
@@ -158,7 +159,7 @@ const missing: [typeof control, (fake: Fake) => void][] = [
   [kontext, f => { f.missing = 'ReferenceLatent'; }],
 ];
 for (const recheck of [false, true]) {
-  test('missing nodes, menus and files block without uploading during ' + (recheck ? 'recheck' : 'probe'), async t => {
+  void test('missing nodes, menus and files block without uploading during ' + (recheck ? 'recheck' : 'probe'), async t => {
     for (const [workflow, remove] of missing) {
       const queue = await queued(t, workflow, recheck ? remove : undefined);
       if (!recheck) remove(queue.fake);
@@ -171,7 +172,7 @@ for (const recheck of [false, true]) {
   });
 }
 
-test('transient recheck failure waits and recovers without spending a retry', async t => {
+void test('transient recheck failure waits and recovers without spending a retry', async t => {
   let offline = true;
   const queue = await queued(t, kontext, f => { if (offline) f.probeStatus = 503; });
   await queue.turn();
@@ -186,7 +187,7 @@ test('transient recheck failure waits and recovers without spending a retry', as
   assert.equal(queue.submissions(), 1);
 });
 
-test('a lost submission reply stays interrupted', async t => {
+void test('a lost submission reply stays interrupted', async t => {
   const queue = await queued(t, control);
   queue.fake.drop = true;
   await queue.turn();

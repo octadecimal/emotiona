@@ -72,7 +72,7 @@ function publishedInput(tx: Snapshot, project: string, record: Artwork, operatio
   if (!row || !job || job.state !== 'completed') throw new MissingReference();
   const result = readJob(tx, project, job.id).result;
   if (result?.kind !== 'candidate' || result.variantId !== record.variant.id) throw new MissingReference();
-  const request = JSON.parse(String(row.request));
+  const request: unknown = JSON.parse(String(row.request));
   const retry = RetryElement.safeParse(request);
   if (retry.success) {
     const { issueId, jobId, elementId } = retry.data;
@@ -307,7 +307,7 @@ export function validateFrozenInputs(tx: Snapshot, job: Job, spec: Spec, row = t
   const { projectId, payload } = job;
   const scope = { ownerId: String(row.owner_id), projectId };
   const scene = openRevision(tx, scope, spec.revisionId);
-  const raw = JSON.parse(String(row.request));
+  const raw: unknown = JSON.parse(String(row.request));
   const request = SubmitRefinement.or(RetryElement).parse(raw);
   validateUpgrade(tx, projectId, job.id, request, spec);
   if ('payload' in request ? request.requestId !== job.requestId || !equal(request.payload, payload)
@@ -530,6 +530,7 @@ export function publicationInputs(tx: Snapshot, job: Job) {
 function retiredReference(tx: Snapshot, project: string, record: Artwork, spec: Spec) {
   const { designInput: input, designRun: run, operation, workflow } = spec;
   const { settings, references } = record;
+  const originalId: unknown = settings.originalId;
   if (!run || !input?.maskId || operation.kind !== 'regenerate' || spec.role !== 'prop'
     || (!spec.prior && !equal(input, spec.parent))
     || !equal(linkedArtwork(tx, project, input.id).variant, input)
@@ -538,7 +539,7 @@ function retiredReference(tx: Snapshot, project: string, record: Artwork, spec: 
     || !(operation.drawing ? holds(operation.region, input.crop.region) : equal(input.crop.region, operation.region))
     || !equal(input.crop.source, operation.dimensions)
     || !equal(record.variant.crop.region, operation.region) || !equal(record.variant.crop.source, operation.dimensions)
-    || !record.derivatives.includes(String(settings.originalId))
+    || !record.derivatives.includes(String(originalId))
     || !references.includes(publishedInput(tx, project, record, operation))
     || !references.includes(input.id) || !references.includes(input.maskId) || !references.includes(input.sourceId)
     || record.prompt !== operation.prompt || record.model !== run.model || settings.seed !== run.seed
@@ -733,7 +734,10 @@ export function applyCandidate(tx: Transaction, scope: Scope, input: z.infer<typ
     // Older versions may have calculated a different registration. Check
     // the public request, then let editScene verify the exact stored receipt,
     // including actor, confirmation and ownership, before returning it.
-    const saved = EditCommand.safeParse(JSON.parse(String(repeated.request)).command).data;
+    const request: unknown = JSON.parse(String(repeated.request));
+    const saved = EditCommand.safeParse(
+      request && typeof request === 'object' && 'command' in request ? request.command : undefined,
+    ).data;
     if (!saved || saved.commandId !== requestId || saved.target !== elementId || saved.expectedRevision !== revisionId
       || saved.edit.type !== 'SelectVariant' || saved.edit.variantId !== candidateId
       || !equal(saved.expected, { type: 'SelectVariant', variantId })

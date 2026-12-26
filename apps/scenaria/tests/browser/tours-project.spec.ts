@@ -1,5 +1,5 @@
+import { Session } from '../../studio/home/http.ts';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
-import type { BuiltScene } from '../../../../libs/scenaria/contracts/index.ts';
 import { editScene, openScene } from '../../../../libs/scenaria/revisions/index.ts';
 import type { Change } from '../../studio/scene/revisions.ts';
 import { homePreview } from '../home-preview.ts';
@@ -16,7 +16,11 @@ const lazy = /\/assets\/(Tour-|saffron)/;
 const saving = 'Saving your changes…';
 const unsaved = 'Your last change isn’t saved yet. Save it, then start a tour.';
 
-const scene = (stack: Stack) => stack.db.read(tx => openScene(tx, stack.scope).scene) as BuiltScene;
+const scene = (stack: Stack) => {
+  const document = stack.db.read(tx => openScene(tx, stack.scope).scene);
+  if (document.state !== 'built') throw new Error('Expected a built fixture scene');
+  return document;
+};
 const lock = (stack: Stack, id: string) => scene(stack).hierarchy.elements.find(e => e.id === id)!.lock;
 const pose = (stack: Stack) => scene(stack).layouts.landscape.placements.left!;
 /** The same artist changes the scene in another tab. */
@@ -82,10 +86,10 @@ async function waits(page: Page, text: string) {
 async function exit(page: Page) {
   await page.evaluate(() => {
     const alerts: string[] = [];
-    Object.assign(window, { alerts });
+    window.scenariaTestAlerts = alerts;
     new MutationObserver(() => {
       for (const alert of document.querySelectorAll('[role="alert"]')) {
-        if (alert.checkVisibility()) alerts.push(alert.textContent!);
+        if (alert.checkVisibility()) alerts.push(alert.textContent);
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
   });
@@ -93,7 +97,7 @@ async function exit(page: Page) {
   await expect(card(page)).toHaveCount(0);
   await expect(button(page, 'Tours')).toBeFocused();
   await page.waitForTimeout(300);
-  expect(await page.evaluate(() => (window as unknown as { alerts: string[] }).alerts)).toEqual([]);
+  expect(await page.evaluate(() => window.scenariaTestAlerts)).toEqual([]);
 }
 const canvas = (page: Page) => page.locator('.scene-board canvas').filter({ visible: true }).screenshot();
 /** Press on a control and hold, `from` a place in it, given as shares of its size. */
@@ -370,17 +374,17 @@ test('a scroll by touch, or a release the page never sees, does not hold a tour 
   const page = await context.newPage();
   await page.addInitScript(() => {
     const ends: string[] = [];
-    Object.assign(window, { ends, lost: false });
+    window.scenariaTestEnds = ends; window.scenariaTestLost = false;
     // First in line, so this can lose a release before anything else sees it.
     addEventListener('pointerup', event => {
-      if ((window as unknown as { lost: boolean }).lost) event.stopImmediatePropagation();
+      if (window.scenariaTestLost) event.stopImmediatePropagation();
       else ends.push('pointerup');
     }, true);
     addEventListener('pointercancel', () => ends.push('pointercancel'), true);
   });
   try {
     await withLantern(page, async () => {
-      await page.evaluate(() => { (window as unknown as { ends: string[] }).ends.length = 0; });
+      await page.evaluate(() => { window.scenariaTestEnds.length = 0; });
       const touch = await context.newCDPSession(page);
       const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number }[]) =>
         touch.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -388,7 +392,7 @@ test('a scroll by touch, or a release the page never sees, does not hold a tour 
       await send('touchStart', { x: x + 20, y });
       for (let up = 20; up <= 140; up += 20) await send('touchMove', { x: x + 20, y: y - up });
       await send('touchEnd');
-      expect(await page.evaluate(() => (window as unknown as { ends: string[] }).ends)).toEqual(['pointercancel']);
+      expect(await page.evaluate(() => window.scenariaTestEnds)).toEqual(['pointercancel']);
       await button(page, 'Tours').press('Enter');
       await row(page).press('Enter');
       await covered(page);
@@ -396,7 +400,7 @@ test('a scroll by touch, or a release the page never sees, does not hold a tour 
 
       await grab(page, page.locator('.scene-box'));
       await startHeld(page);
-      await page.evaluate(() => { Object.assign(window, { lost: true }); });
+      await page.evaluate(() => { window.scenariaTestLost = true; });
       await page.mouse.up();
       await waits(page, 'Finish your drag to start the tour.');
       await page.mouse.move(400, 400);
@@ -433,7 +437,7 @@ async function lengthen(page: Page, generationDisabled: boolean) {
   await page.route('**/session', async route => {
     if (route.request().method() !== 'GET') return route.continue();
     const response = await route.fetch();
-    const session = await response.json();
+    const session = Session.parse(await response.json());
     await route.fulfill({ response, json: { ...session, ...(generationDisabled && { generationDisabled }),
       account: { ...session.account, username: 'a.much.longer.username' } } });
   });

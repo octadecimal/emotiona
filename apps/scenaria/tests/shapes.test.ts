@@ -9,7 +9,7 @@ import { scene } from '../../../libs/scenaria/testing/index.ts';
 const room = { x: 0, y: 64, width: 60, height: 108 };
 const stroke: ShapeOp = { tool: 'brush', color: '#3a7f2b', size: 6, points: [{ x: 30, y: 80 }, { x: 50, y: 70 }] };
 
-test('a drawing must stay inside its room', () => {
+void test('a drawing must stay inside its room', () => {
   const drawing = (...ops: unknown[]) => ShapeDrawing.safeParse({ room, ops }).success;
   assert.equal(drawing(stroke), true);
   assert.equal(drawing({ tool: 'erase', size: 3, points: [{ x: 60, y: 172 }] }), true);
@@ -38,7 +38,7 @@ test('a drawing must stay inside its room', () => {
   assert.equal(drawing({ ...stroke, extra: 1 }), false);
 });
 
-test('a drawing has a work budget, checked when it is sent and again before it is drawn', () => {
+void test('a drawing has a work budget, checked when it is sent and again before it is drawn', () => {
   const room = { x: 0, y: 0, width: 500, height: 500 };
   // One stroke of the largest brush, crossing the room 511 times.
   const zigzag: ShapeOp = { tool: 'brush', color: '#743e28', size: 30,
@@ -65,7 +65,7 @@ test('a drawing has a work budget, checked when it is sent and again before it i
   assert.equal(opWork(line), 38 ** 2 + 538 ** 2);
 });
 
-test('the editor keeps only as much of a stroke as the drawing has room for', () => {
+void test('the editor keeps only as much of a stroke as the drawing has room for', () => {
   const room = { x: 0, y: 0, width: 500, height: 500 };
   const fits = (ops: ShapeOp[]) => ShapeDrawing.safeParse({ room, ops }).success;
   const zigzag = { tool: 'brush' as const, color: '#743e28', size: 30,
@@ -85,7 +85,7 @@ test('the editor keeps only as much of a stroke as the drawing has room for', ()
   assert.equal(fitStroke(room, Array.from({ length: 64 }, () => small), small), undefined);
 });
 
-test('the part to stretch stays inside the room when the keyboard moves or resizes it', () => {
+void test('the part to stretch stays inside the room when the keyboard moves or resizes it', () => {
   const part = { x: 40, y: 150, width: 16, height: 12 };
   assert.deepEqual(nudgePart(part, room, 4, 0, false), { ...part, x: 44 });
   assert.deepEqual(nudgePart(part, room, 4, 0, false), nudgePart({ ...part, x: 44 }, room, 4, 0, false));
@@ -99,7 +99,7 @@ test('the part to stretch stays inside the room when the keyboard moves or resiz
   assert.ok(edge.x + edge.width <= 60 && edge.y + edge.height <= 172);
 });
 
-test('a shape request carries its drawing, and the painted region is the room', () => {
+void test('a shape request carries its drawing, and the painted region is the room', () => {
   const target = { kind: 'refine', revisionId: 'v1', elementId: 'left', variantId: 'left-1' };
   const change = { kind: 'shape', prompt: 'Add a large leaf', drawing: { room, ops: [stroke] } };
   assert.equal(Refinement.safeParse({ ...target, change }).success, true);
@@ -115,7 +115,7 @@ test('a shape request carries its drawing, and the painted region is the room', 
   assert.equal(input({ ...operation, region: { ...room, x: 300 }, drawing: { room: { ...room, x: 300 }, ops: [stroke] } }), false);
 });
 
-test('the room grows to the picture edge, the reels, a neighbor or its reach', () => {
+void test('the room grows to the picture edge, the reels, a neighbor or its reach', () => {
   const saved = scene();
   // The crop is 40 by 80 at (6, 84). It reaches a quarter of its width sideways, a tenth up and a twentieth down.
   assert.deepEqual(shapeRoom(saved, 'left'), {
@@ -174,7 +174,7 @@ function picture(width: number, height: number, solid: [number, number, number, 
   return { width, height, rgba, alpha };
 }
 
-test('a prop has room when its outline clears the left, right or top edge', () => {
+void test('a prop has room when its outline clears the left, right or top edge', () => {
   const tight = picture(40, 60, [10, 10, 20, 50]);
   assert.deepEqual(roomMargins(tight.alpha, tight), { left: 10, right: 10, top: 10, bottom: 0,
     bounds: { x: 10, y: 10, width: 20, height: 50 } });
@@ -190,7 +190,7 @@ test('a prop has room when its outline clears the left, right or top edge', () =
   assert.equal(outlineBounds(new Uint8Array(4), { width: 2, height: 2 }), undefined);
 });
 
-test('a stroke keeps the points that leave a straight run and curves through them', () => {
+void test('a stroke keeps the points that leave a straight run and curves through them', () => {
   const wobbly = Array.from({ length: 41 }, (_, i) => ({ x: i, y: 50 + (i % 2 ? 1.2 : -1.2) }));
   assert.deepEqual(simplifyStroke(wobbly), [{ x: 0, y: 48.8 }, { x: 40, y: 48.8 }]);
   const bend = [{ x: 0, y: 0 }, { x: 10, y: 0.4 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 20.4, y: 20 }];
@@ -205,7 +205,7 @@ test('a stroke keeps the points that leave a straight run and curves through the
   }
 });
 
-test('stretching widens a part around its center and lights its top edge', () => {
+void test('stretching widens a part around its center and lights its top edge', () => {
   // A dark block with one light band, so the light tone is known.
   const prop = picture(60, 40, [20, 10, 20, 30], [100, 80, 60]);
   for (let y = 10; y < 16; y++) for (let x = 20; x < 40; x++) prop.rgba.set([240, 220, 180], 4 * (y * 60 + x));
@@ -224,7 +224,7 @@ test('stretching widens a part around its center and lights its top edge', () =>
   assert.equal(widestStretch({ x: 119, y: 200, width: 22, height: 40 }, op.box), 22);
 });
 
-test('a brush adds to the prop, an eraser removes, and neither passes the room', () => {
+void test('a brush adds to the prop, an eraser removes, and neither passes the room', () => {
   const prop = picture(60, 40, [20, 10, 20, 30]);
   redraw(prop, [{ tool: 'brush', color: '#208040', size: 8, points: [{ x: 140, y: 215 }, { x: 175, y: 215 }] }],
     { x: 100, y: 200 });
@@ -242,14 +242,14 @@ test('a brush adds to the prop, an eraser removes, and neither passes the room',
   assert.throws(() => redraw({ ...prop, alpha: new Uint8Array(3) }, [], { x: 0, y: 0 }), RangeError);
 });
 
-test('a brushed drawing paints at the higher tested denoise', () => {
+void test('a brushed drawing paints at the higher tested denoise', () => {
   const stretch = { tool: 'stretch', box: { x: 10, y: 150, width: 30, height: 14 }, width: 50 } as const;
   assert.equal(drawingDenoise({ room, ops: [stretch] }), 0.74);
   assert.equal(drawingDenoise({ room, ops: [stretch, { tool: 'erase', size: 4, points: [{ x: 5, y: 70 }] }] }), 0.74);
   assert.equal(drawingDenoise({ room, ops: [stretch, stroke] }), 0.8);
 });
 
-test('specks are ignored and a separate part is not', () => {
+void test('specks are ignored and a separate part is not', () => {
   const prop = picture(100, 100, [10, 10, 60, 60]);
   assert.equal(detachedShare(prop.alpha, prop), 0);
   prop.alpha.fill(255, 95 * 100 + 90, 95 * 100 + 94);

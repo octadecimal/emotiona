@@ -186,12 +186,6 @@ export function validateHistory(tx: Snapshot, revisionProjects: ReadonlyMap<stri
   if (missing.size) throw new RevisionMissing();
 }
 
-// Validated worker inputs may contain -0 or optional keys set to undefined.
-// Apply and compare the same JSON values that a receipt can store.
-function asJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value));
-}
-
 // The request includes trusted attribution. Compare before checking the head:
 // a retry after a lost response still gets its original revision and inverse.
 function replay(tx: Snapshot, project: Project, scope: Scope, commandId: string, request: unknown) {
@@ -201,7 +195,10 @@ function replay(tx: Snapshot, project: Project, scope: Scope, commandId: string,
     throw new RevisionConflict(load(tx, project));
   }
   const result: Result = { scene: load(tx, project, String(row.revision)) };
-  if (row.inverse) result.inverse = JSON.parse(String(row.inverse));
+  if (row.inverse) {
+    result.inverse = EditCommand.pick({ target: true, edit: true, expected: true }).required()
+      .parse(JSON.parse(String(row.inverse)));
+  }
   return { result, entry: parsePoint(row.point) };
 }
 
@@ -229,9 +226,11 @@ export function initialize(tx: Transaction, scope: Scope, approval: ApprovedBrea
   input: InitializeScene, promptId: string) {
   const project = owned(tx, scope);
   const { projectId, sceneId } = project;
-  const request = asJson({
+  const initialization = z.object({ approval: ApprovedBreakdown, command: InitializeScene, promptId: Id });
+  // Apply and compare the same JSON values that a receipt can store.
+  const request = initialization.parse(JSON.parse(JSON.stringify({
     approval: ApprovedBreakdown.parse(approval), command: InitializeScene.parse(input), promptId: Id.parse(promptId),
-  });
+  })));
   const { command } = request;
   const prior = replay(tx, project, scope, command.commandId, request);
   if (prior) return prior.result;
@@ -276,7 +275,7 @@ function checked<T>(saved: BuiltScene, apply: () => T, reviewedRevision = saved.
 export function editScene(tx: Transaction, scope: Scope, input: EditCommand,
   authority: Authority = { actor: 'artist' }) {
   const project = owned(tx, scope);
-  const command = asJson(EditCommand.parse(input));
+  const command = EditCommand.parse(JSON.parse(JSON.stringify(EditCommand.parse(input))));
   const { commandId, target, edit } = command;
   const { actor } = authority;
   const attribution = authority.actor === 'artist'

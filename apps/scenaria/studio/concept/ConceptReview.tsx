@@ -186,7 +186,7 @@ export function ConceptReview({ directions, project, prompt, onExplore, onChange
         {error && <FieldError id="cr-submit-error">Could not submit the plan. Review it and try again.</FieldError>}
         <textarea aria-label="Variation request" maxLength={8192} disabled={sent || busy || pending} value={text} onChange={event => setText(event.target.value)}
           rows={3} placeholder="Describe a variation…" />
-        <Button disabled={!text.trim() || busy || pending || sent} onClick={explore}>Send variation</Button>
+        <Button disabled={!text.trim() || busy || pending || sent} onClick={() => { void explore(); }}>Send variation</Button>
       </div>}
       canvas={<>
         <div className="cr-viewport">
@@ -209,7 +209,7 @@ export function ConceptReview({ directions, project, prompt, onExplore, onChange
             disabled={pending || sent} onClick={() => { choose(d.plan.conceptId); select(''); }}>
             <span aria-hidden="true">{d.image}</span>{d.title}
           </Button>)}
-          <Button disabled={busy || pending || sent} onClick={explore}>Explore variations</Button>
+          <Button disabled={busy || pending || sent} onClick={() => { void explore(); }}>Explore variations</Button>
         </div>
       </>}
       inspector={<div inert={pending || sent}><PlanInspector key={plan.conceptId} plan={plan} newBuild={newBuild}
@@ -218,6 +218,6 @@ export function ConceptReview({ directions, project, prompt, onExplore, onChange
         invalid={!valid} selected={active} select={select} edit={edit} /></div>}
     />
     {confirmation && !stale && <Confirmation plan={confirmation} title={title} newBuild={newBuild}
-      cancel={() => confirm(null)} approve={approve} />}
+      cancel={() => confirm(null)} approve={() => { void approve(); }} />}
   </main>;
 }

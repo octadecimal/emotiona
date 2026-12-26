@@ -1,3 +1,4 @@
+import { SceneBody } from '../response.ts';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, test, type Page } from '@playwright/test';
@@ -38,7 +39,8 @@ test.afterEach(async ({ page }) => {
 test.beforeEach(async ({ page }) => {
   const server = fork('tests/scene-preview.ts', [], { execArgv: ['--import', 'tsx'] });
   servers.set(page, server);
-  const [url] = await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]);
+  const url: unknown = (await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]))[0];
+    if (typeof url !== 'string') throw new Error('Expected a preview URL');
   await page.goto(String(url));
   await expect(button(page, 'Lantern pair')).toBeVisible({ timeout: 4000 });
 });
@@ -240,7 +242,7 @@ for (const reapply of [false, true]) {
     await set(other, 'X', '40');
     const receipt = await saved;
     expect(receipt.status()).toBe(201);
-    expect((await receipt.json()).scene.layouts.landscape.placements.left.position.x).toBe(40);
+    expect(SceneBody.parse(await receipt.json()).scene.layouts.landscape.placements.left!.position.x).toBe(40);
     await expect(other.getByRole('status')).toHaveText('Saved');
     await other.close();
     await context.setOffline(true);
@@ -710,9 +712,9 @@ test('a picker gesture is one protected adjustment and one undo', async ({ page 
   page.on('dialog', async dialog => { approvals++; await dialog.accept(); });
   const color = page.getByLabel('Color');
   await color.evaluate((input: HTMLInputElement) => {
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.bind(input);
     for (const tint of ['#ff0000', '#ee1100', '#dd2200', '#cc3300', '#bb4400']) {
-      setValue.call(input, tint);
+      setValue(tint);
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -769,9 +771,9 @@ for (const scenario of ['first', 'behind a frame edit', 'after two cancelling up
     await context.setOffline(false);
     await expect(page.getByRole('status')).toHaveText('Conflict');
     const saved = await page.request.get(new URL('/fixture', page.url()).href, { headers: { 'x-scene-demo': '1' } });
-    const { placements } = (await saved.json()).scene.layouts.landscape;
-    expect(placements.left.position.x).toBe(26);
-    if (scenario !== 'first') expect(placements.frame.position.x).toBe(148);
+    const { placements } = SceneBody.parse(await saved.json()).scene.layouts.landscape;
+    expect(placements.left!.position.x).toBe(26);
+    if (scenario !== 'first') expect(placements.frame!.position.x).toBe(148);
     await page.getByRole('checkbox', { name: /Move to 58/ }).check();
     await button(page, 'Reapply selected').click();
     await expect(page.getByRole('status')).toHaveText('Saved');

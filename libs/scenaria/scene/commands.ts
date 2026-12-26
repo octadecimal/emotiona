@@ -64,7 +64,8 @@ export function initializeScene(current: SceneDocument, approval: ApprovedBreakd
   // The build may add three registered sprites to each prop, and the reel mask to the
   // grid. Beside the reels in an approved group it may add the frame and the panel that
   // it separated, right in front of the symbols and right behind them.
-  const { maskId: _, ...grid } = document.grid;
+  const grid = { ...document.grid };
+  delete grid.maskId;
   const added = (kind: Element['kind']) => document.hierarchy.elements
     .filter(e => e.kind === kind && !plan.elements.some(subject => subject.id === e.id)).map(e => e.id);
   const reels = plan.elements.find(e => e.kind === 'reels')!.id;

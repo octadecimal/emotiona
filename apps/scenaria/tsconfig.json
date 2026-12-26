@@ -19,5 +19,5 @@
     "jsx": "react-jsx",
     "types": ["node", "vite/client"]
   },
-  "include": ["api", "hosted", "studio", "worker", "tests", "playwright.config.ts", "../../libs/scenaria"]
+  "include": ["api", "hosted", "studio", "worker", "tests", "tools", "playwright.config.ts", "../../libs/scenaria"]
 }

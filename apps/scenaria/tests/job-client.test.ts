@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { followProject, JobHttpError } from '../../../libs/scenaria/job-client/index.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
-test('ignore duplicates, refetch on gaps and discard a closed subscription', async () => {
+class TestStream extends EventTarget {
+  onerror: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  close() {}
+}
+
+void test('ignore duplicates, refetch on gaps and discard a closed subscription', async () => {
   const cursors: number[] = [];
   const seen: number[] = [];
-  const sources: EventSource[] = [];
+  const sources: TestStream[] = [];
   const ready = Promise.withResolvers<void>();
   const controller = new AbortController();
   followProject('demo', {
@@ -13,11 +20,13 @@ test('ignore duplicates, refetch on gaps and discard a closed subscription', asy
     event: item => seen.push(item.sequence),
     denied: () => assert.fail('unexpected access loss'),
   }, controller.signal, {
-    async read() {
-      return { projectId: 'demo', cursor: cursors.length ? 8 : 4, jobs: [], chat: { entries: [], before: null } };
+    read() {
+      return promiseOf(() => {
+        return { projectId: 'demo', cursor: cursors.length ? 8 : 4, jobs: [], chat: { entries: [], before: null } };
+      });
     },
     open(url) {
-      const source = Object.assign(new EventTarget(), { close() {} }) as EventSource;
+      const source = new TestStream();
       sources.push(source);
       assert.equal(url, '/projects/demo/events?after=' + cursors.at(-1));
       if (sources.length === 1) queueMicrotask(() => {
@@ -29,7 +38,7 @@ test('ignore duplicates, refetch on gaps and discard a closed subscription', asy
       return source;
     },
   });
-  function emit(source: EventSource, sequence: number) {
+  function emit(source: TestStream, sequence: number) {
     source.onmessage?.(new MessageEvent('message', { data: JSON.stringify({
       projectId: 'demo', sequence, event: { type: 'revision', sceneId: 'scene', revisionId: 'new' },
     }) }));
@@ -43,9 +52,9 @@ test('ignore duplicates, refetch on gaps and discard a closed subscription', asy
   assert.deepEqual(seen, [5, 9]);
 });
 
-test('named progress frames are project-scoped and independent of the journal cursor', async () => {
+void test('named progress frames are project-scoped and independent of the journal cursor', async () => {
   const controller = new AbortController();
-  const source = Object.assign(new EventTarget(), { close() {} }) as EventSource;
+  const source = new TestStream();
   const opened = Promise.withResolvers<void>();
   const seen: unknown[] = [];
   followProject('demo', {
@@ -54,8 +63,10 @@ test('named progress frames are project-scoped and independent of the journal cu
     progress: frame => seen.push(frame),
     event: item => seen.push(item.sequence),
   }, controller.signal, {
-    async read() {
-      return { projectId: 'demo', cursor: 4, jobs: [], chat: { entries: [], before: null } };
+    read() {
+      return promiseOf(() => {
+        return { projectId: 'demo', cursor: 4, jobs: [], chat: { entries: [], before: null } };
+      });
     },
     open() {
       opened.resolve();
@@ -77,7 +88,7 @@ test('named progress frames are project-scoped and independent of the journal cu
 });
 
 for (const status of [401, 404]) {
-  test('report access loss on ' + status + ' without opening a stream', async () => {
+  void test('report access loss on ' + status + ' without opening a stream', async () => {
     const denied = Promise.withResolvers<void>();
     const controller = new AbortController();
     followProject('demo', {
@@ -85,7 +96,7 @@ for (const status of [401, 404]) {
       event: () => assert.fail('unexpected event'),
       denied: () => denied.resolve(),
     }, controller.signal, {
-      async read() { throw new JobHttpError(status); },
+      read() { return promiseOf(() => { throw new JobHttpError(status); }); },
       open() { return assert.fail('unexpected stream'); },
     });
     await denied.promise;

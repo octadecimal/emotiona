@@ -9,6 +9,7 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { controlJob, enqueue, getJob, queueMigrations } from '../../../libs/scenaria/queue/index.ts';
 import { approval } from '../../../libs/scenaria/testing/index.ts';
 import { fakeOperations } from '../../../libs/scenaria/testing/operations.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'scenaria-settle-'));
@@ -26,9 +27,11 @@ function fixture(t: TestContext) {
       workflow: { id: 'garden', version: 'v1' },
       operation: { kind: 'concept', dimensions: approval.source, references: [], prompt: 'garden' },
     }),
-    async prepare(_job, result) {
-      calls.prepare++;
-      return { kind: 'advance', progress: 1, checkpoint: { image: result.requestId } };
+    prepare(_job, result) {
+      return promiseOf(() => {
+        calls.prepare++;
+        return { kind: 'advance', progress: 1, checkpoint: { image: result.requestId } };
+      });
     },
     canPublish: () => true,
     publish() { calls.publish++; },
@@ -40,7 +43,7 @@ const busy = () => Object.assign(new Error('settlement busy'), { errcode: 261 })
 
 for (const outcome of ['unavailable', 'advance']) {
   for (const failures of [4, 8]) {
-    test(`settlement retains ${outcome} across ${failures} busy writes without replay`, async t => {
+    void test(`settlement retains ${outcome} across ${failures} busy writes without replay`, async t => {
       const { db, calls, handler, read } = fixture(t);
       let remaining = 0;
       let dispatchId = '';
@@ -83,7 +86,7 @@ for (const outcome of ['unavailable', 'advance']) {
   }
 }
 
-test('cancellation fences a prepared result while settlement remains locked', async t => {
+void test('cancellation fences a prepared result while settlement remains locked', async t => {
   const { db, id, calls, handler, read } = fixture(t);
   let attempts = 0;
   await runTurn({

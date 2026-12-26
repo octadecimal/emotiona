@@ -1,20 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { json, buffer } from 'node:stream/consumers';
 import type { TestContext } from 'node:test';
 import { createComfyProvider } from '../index.ts';
+import { Submission } from '../../testing/comfy.ts';
+import type { z } from 'zod';
 const promptId = 'd83b2e11-396c-45c0-b919-a448e999aab9';
-type Submission = {
-  client_id: string;
-  prompt: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
-};
 
 export async function endpoint(t: TestContext, png: Buffer, model: string, progress = false) {
   const uploads: File[] = [];
   const requests: URL[] = [];
-  const submitted = Promise.withResolvers<Submission>();
+  const submitted = Promise.withResolvers<z.infer<typeof Submission>>();
   const polled = Promise.withResolvers<void>();
   const fake = {
     menus: {
@@ -33,7 +31,8 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
     oldPrefix: false, otherOutputClient: false, extraImage: false,
     rejection: 0, chunked: false, wrongPromptId: false, offline: false, probeStatus: 200, viewStatus: 200, dropView: false,
   };
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => { void serve(req, res); });
+  async function serve(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, 'http://localhost');
     requests.push(url);
     res.setHeader('Content-Type', 'application/json');
@@ -58,13 +57,14 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
       const data = await new Response(await buffer(req), {
         headers: { 'Content-Type': req.headers['content-type']! },
       }).formData();
-      const image = data.get('image') as File;
+      const image = data.get('image');
+      assert.ok(image instanceof File);
       uploads.push(image);
       if (fake.dropUpload) return req.socket.destroy();
       res.statusCode = fake.uploadStatus;
       res.end(JSON.stringify({ name: fake.badUpload ? 'other.png' : image.name, type: 'input', subfolder: '' }));
     } else if (url.pathname === '/prompt' && req.method === 'POST') {
-      submitted.resolve(await json(req) as Submission);
+      submitted.resolve(Submission.parse(await json(req)));
       if (fake.drop) return req.socket.destroy();
       if (fake.rejection) {
         res.writeHead(fake.rejection).end(JSON.stringify({ error: { type: 'prompt_outputs_failed_validation' } }));
@@ -93,7 +93,7 @@ export async function endpoint(t: TestContext, png: Buffer, model: string, progr
       if (fake.chunked) res.write(png);
       res.end(fake.image);
     } else res.writeHead(404).end();
-  });
+  }
   const connected = Promise.withResolvers<{
     clientId: string | null; send(value: unknown): Promise<void>; drop(): void; disconnected: Promise<void>;
   }>();

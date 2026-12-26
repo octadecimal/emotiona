@@ -1,7 +1,7 @@
 // Compare props painted from the concept with today's. Trial code: the app never imports it.
-import { assessLayer, type Subject } from '../worker/build-art.ts';
+import { assessProp, registeredLayer } from '../worker/build-art.ts';
 import { propDirection, readDirection } from '../worker/directions.ts';
-import type { ApprovedBreakdown, Dimensions, OperationResult, Region } from '../../../libs/scenaria/contracts/index.ts';
+import type { Dimensions, Region } from '../../../libs/scenaria/contracts/index.ts';
 import { lightingClearance } from '../../../libs/scenaria/provider/masks.ts';
 
 export type Side = 'left' | 'right';
@@ -48,10 +48,10 @@ type Finished = { dimensions: Dimensions; rgba: Uint8Array; effects?: { shadow: 
 export function checkProp(source: Dimensions, opening: Region, region: Region, { dimensions, rgba, effects }: Finished) {
   const alpha = rgba.filter((_, i) => i % 4 === 3);
   const crop = { source, region, output: dimensions };
-  const layer = { variant: { crop, alpha, effects }, lighting: 'silhouette-v1', lightingClearance: lightingClearance(alpha, dimensions) };
-  const subject = { id: 'prop', name: 'Prop', kind: 'prop', region } as Subject;
-  const assessed = assessLayer({ source, grid: { opening } } as ApprovedBreakdown, subject,
-    { dimensions, rgba, layer } as unknown as OperationResult);
+  const variant = { crop, alpha, effects };
+  const layer = { lighting: 'silhouette-v1', lightingClearance: lightingClearance(alpha, dimensions) };
+  const assessed = registeredLayer(source, region, dimensions, rgba, variant)
+    ? assessProp(opening, { id: 'prop', region }, dimensions, rgba, layer, variant) : undefined;
   return assessed ? { accepted: true as const, pivot: assessed.pivot, warnings: assessed.issues.map(({ text }) => text) }
     : { accepted: false as const, rejected: 'The build\'s layer check rejected the prop' };
 }

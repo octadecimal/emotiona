@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Chat, ChatHistory, type IssueEntry } from '../../studio/home/Jobs.tsx';
 import { jobClient } from '../../../../libs/scenaria/job-client/index.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const job = { jobId: 'build', requestId: 'confirm', attempt: 2 };
 const older: IssueEntry = { ...job, sequence: 1,
@@ -11,7 +12,7 @@ const chat = { before: 3, entries: [{ ...older, sequence: 3,
 const snapshot = { projectId: 'garden', cursor: 3, jobs: [], chat };
 const client = {
   ...jobClient('garden', 'synthetic', new AbortController().signal),
-  history: async () => ({ entries: [older], before: null }),
+  history: () => promiseOf(() => ({ entries: [older], before: null })),
 };
 
 function Example() {

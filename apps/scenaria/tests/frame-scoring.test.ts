@@ -41,18 +41,18 @@ function score(
   };
 }
 
-test('a cutout that follows the marks has no faults', () => {
+void test('a cutout that follows the marks has no faults', () => {
   assert.deepEqual(score(), { faults: [], severe: { missingRail: false, backdropBand: false } });
 });
 
-test('a rail outside its allowed gap is misplaced', () => {
+void test('a rail outside its allowed gap is misplaced', () => {
   // The gap for this opening is 7 px, so 11 px is over the limit by more than 3 px.
   assert.deepEqual(score(undefined, { ...inside, top: 29 }).faults, ['placement top']);
   assert.deepEqual(score(undefined, { ...inside, top: 30 }).faults, []);
   assert.deepEqual(score(undefined, { ...inside, top: 44 }).faults, ['placement top']);
 });
 
-test('backdrop between the opening and a rail starts the artwork early', () => {
+void test('backdrop between the opening and a rail starts the artwork early', () => {
   const wide = { left: 41, top: 31, right: 259, bottom: 189 };
   const strip = { left: 100, top: 31, right: 109, bottom: 40 };
   assert.deepEqual(score((_, fill) => fill(strip, 255), wide).faults, ['starts-early top']);
@@ -63,13 +63,13 @@ test('backdrop between the opening and a rail starts the artwork early', () => {
   }, wide).faults, ['starts-early top']);
 });
 
-test('a bitten inner edge starts the artwork late', () => {
+void test('a bitten inner edge starts the artwork late', () => {
   assert.deepEqual(score((_, fill) => fill({ left: 100, top: 30, right: 112, bottom: 36 }, 0)).faults,
     ['starts-late top', 'missing top']);
   assert.deepEqual(score((_, fill) => fill({ left: 100, top: 32, right: 112, bottom: 36 }, 0)).faults, []);
 });
 
-test('a missing or streaky rail is found on its side', () => {
+void test('a missing or streaky rail is found on its side', () => {
   const gone = score((_, fill) => fill({ left: 60, top: 184, right: 240, bottom: 210 }, 0));
   assert.ok(gone.faults.includes('missing bottom'));
   assert.deepEqual(gone.severe, { missingRail: true, backdropBand: false });
@@ -78,14 +78,14 @@ test('a missing or streaky rail is found on its side', () => {
   assert.deepEqual(streaky, { faults: ['missing top'], severe: { missingRail: false, backdropBand: false } });
 });
 
-test('shadow outside a rail and a cut outer edge are found', () => {
+void test('shadow outside a rail and a cut outer edge are found', () => {
   const shadow = score((_, fill) => fill({ left: 60, top: 210, right: 240, bottom: 219 }, 200));
   assert.deepEqual(shadow, { faults: ['extends-outside'], severe: { missingRail: false, backdropBand: true } });
   assert.deepEqual(score((_, fill) => fill({ left: 60, top: 210, right: 240, bottom: 213 }, 200)).faults, []);
   assert.deepEqual(score((_, fill) => fill({ left: 60, top: 206, right: 75, bottom: 210 }, 0)).faults, ['ends-short']);
 });
 
-test('the limits sit exactly where they were frozen', () => {
+void test('the limits sit exactly where they were frozen', () => {
   const wide = { left: 41, top: 31, right: 259, bottom: 189 };
   // Run of 8 px on the rules without a share of the side: 8 px passes, 9 px fails.
   for (const [length, found] of [[8, false], [9, true]] as const) {
@@ -116,7 +116,7 @@ test('the limits sit exactly where they were frozen', () => {
   assert.deepEqual(gap(1), ['missing left']);
 });
 
-test('an edge that starts early in one place and late in another shares one limit', () => {
+void test('an edge that starts early in one place and late in another shares one limit', () => {
   const wide = { left: 41, top: 31, right: 259, bottom: 189 };
   const both = (width: number) => score((_, fill) => {
     fill({ left: 100, top: 31, right: 100 + width, bottom: 40 }, 255);
@@ -132,7 +132,7 @@ test('an edge that starts early in one place and late in another shares one limi
   }, wide).faults, ['starts-early top']);
 });
 
-test('ornament that crosses into the opening is measured from the opening edge', () => {
+void test('ornament that crosses into the opening is measured from the opening edge', () => {
   const ornament = { left: 120, top: 36, right: 150, bottom: 48 };
   assert.deepEqual(score(undefined, inside, { ornament }).faults, []);
   assert.deepEqual(score((_, fill) => fill({ left: 125, top: 30, right: 140, bottom: 40 }, 0), inside, { ornament }).faults,
@@ -142,7 +142,7 @@ test('ornament that crosses into the opening is measured from the opening edge',
     ['starts-late top', 'missing top']);
 });
 
-test('a rail that reaches the crop edge can still be cut short', () => {
+void test('a rail that reaches the crop edge can still be cut short', () => {
   const frame = { left: 0, top: 0, right: 300, bottom: 220 };
   assert.deepEqual(score(undefined, inside, { frame }).faults, []);
   assert.deepEqual(score((_, fill) => fill({ left: 60, top: 0, right: 240, bottom: 5 }, 0), inside, { frame }).faults, ['ends-short']);
@@ -150,7 +150,7 @@ test('a rail that reaches the crop edge can still be cut short', () => {
   assert.deepEqual(score((_, fill) => fill({ left: 295, top: 60, right: 300, bottom: 160 }, 0), inside, { frame }).faults, ['ends-short']);
 });
 
-test('marks from another painting are refused', () => {
+void test('marks from another painting are refused', () => {
   const cutout = { alpha: new Uint8Array(4), crop, opening, columns: new Float64Array(2), rows: new Float64Array(2) };
   assert.throws(() => scoreFrame({ width: 2, height: 2, labels: new Uint8Array(4) }, cutout), RangeError);
 });

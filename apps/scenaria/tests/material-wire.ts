@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 import sharp from 'sharp';
 import type { Graph } from '../../../libs/scenaria/provider/workflows.ts';
+import { Submission } from '../../../libs/scenaria/testing/comfy.ts';
 import { png } from './journey-provider.ts';
 import { journeyWire } from './journey-wire.ts';
 import { redesignProvider } from './redesign-provider.ts';
@@ -30,7 +31,8 @@ export async function materialWire() {
   const histories = new Map<string, object>();
   const outputs = new Map<string, Buffer>();
   const graphs: Graph[] = [];
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => { void serve(req, res); });
+  async function serve(req: IncomingMessage, res: ServerResponse) {
     try {
       const url = new URL(req.url!, 'http://127.0.0.1');
       const path = url.pathname;
@@ -45,7 +47,7 @@ export async function materialWire() {
         uploads.set(image.name, Buffer.from(await image.arrayBuffer()));
       }
       if (body && path === '/prompt') {
-        const { client_id, prompt } = JSON.parse(Buffer.from(body).toString()) as { client_id: string; prompt: Graph };
+        const { client_id, prompt } = Submission.parse(JSON.parse(Buffer.from(body).toString()));
         if (prompt['15']?.class_type === 'ControlNetApplyAdvanced') {
           const prefix = 'scenaria_' + client_id;
           assert.equal(prompt['8']?.inputs.filename_prefix, prefix);
@@ -75,7 +77,7 @@ export async function materialWire() {
     } catch {
       res.writeHead(400).end();
     }
-  });
+  }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   resources.defer(async () => {

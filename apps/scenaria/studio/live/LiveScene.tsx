@@ -129,17 +129,19 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
         {paintJob?.state === 'waiting' && <p className="shape-quiet">Waiting for the local generator. Painting starts when it can be reached.</p>}
         {paintJob?.state === 'paused' && <p className="shape-quiet">Paused. Resume it in Chat, or cancel it here.</p>}
         <p className="shape-quiet">The original stays in place until you apply a result.</p>
-        <Button disabled={!paintJob || busy} onClick={async () => {
-          if (!paintJob) return;
-          wait(true);
-          try { await controlJob(client, paintJob, { kind: 'cancel' }); }
-          catch (error) {
-            if (denied(error)) expire();
-            else fail('Job control was not confirmed. Check the current state.');
-          } finally {
-            if (!signal.aborted) await refresh();
-            wait(false);
-          }
+        <Button disabled={!paintJob || busy} onClick={() => {
+          void (async () => {
+            if (!paintJob) return;
+            wait(true);
+            try { await controlJob(client, paintJob, { kind: 'cancel' }); }
+            catch (error) {
+              if (denied(error)) expire();
+              else fail('Job control was not confirmed. Check the current state.');
+            } finally {
+              if (!signal.aborted) await refresh();
+              wait(false);
+            }
+          })();
         }}>Cancel</Button>
       </>;
     },
@@ -148,7 +150,6 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
   const roomKey = variant && element?.kind === 'prop' ? scene.revisionId + ':' + variant.id : '';
   const room = useMemo(() => roomKey ? drawingRoom(scene, selected, document.artwork()) : undefined,
     // The revision and variant identify the scene, selection and artwork.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [roomKey]);
   const saved = variant && element?.kind === 'prop' && !shape.step
     ? savedDrawing(document.drawings, selected, variant.id, room?.room) : undefined;
@@ -197,7 +198,8 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
   const whole = { x: 0, y: 0, ...scene.layouts.landscape.size };
   // A drawn result: its request, and both versions placed in the room it was painted in.
   const drawn = mode?.kind === 'candidate' && !mode.redesign ? mode.item.artwork.settings?.operation : undefined;
-  const drawnOriginal = drawn?.drawing && scene.variants.find(v => v.id === (mode as { item: Candidate }).item.variantId);
+  const drawnOriginal = drawn?.drawing && mode?.kind === 'candidate'
+    ? scene.variants.find(v => v.id === mode.item.variantId) : undefined;
   const pair = drawn?.drawing && drawnOriginal && mode?.kind === 'candidate' ? {
     drawing: drawn.drawing, prompt: drawn.prompt ?? '',
     original: cutoutIn(drawnOriginal, drawn.drawing.room, document.artwork()),
@@ -346,7 +348,7 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
   // Match by intent, then replay the entire original command including its revision.
   async function send(path: string, body: object) {
     if (account.generationDisabled || !ready || signal.aborted) return;
-    const key = JSON.stringify([path, body], (field, value) => field === 'revisionId' ? undefined : value);
+    const key = JSON.stringify([path, body], (field, value: unknown) => field === 'revisionId' ? undefined : value);
     const schema = path === '/refinements' ? SubmitRefinement : JobControl;
     const command = schema.safeParse(requests.current.get(key) ?? { requestId: crypto.randomUUID(), ...body });
     const invalid = 'Check your request. For a large correction, try fewer or shorter strokes.';
@@ -429,7 +431,6 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
       }
     }
     // Only a change of state moves this on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paintStates]);
   // A drawn result that just arrived takes keyboard focus to its view controls.
   const drawnOpen = mode?.kind === 'candidate' && !mode.redesign && !!mode.item.artwork.settings?.operation?.drawing;
@@ -604,13 +605,15 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
         {candidate ? <span className={'conversation-chip conversation-method-status' + (viewed ? ' viewing' : live ? ' live' : '')}
           role="status">{methodStateLabel(method)}</span> : job
           ? <JobStatus job={job} production busy={busy || offline || !!account.generationDisabled}
-            control={async (target, action) => {
-              wait(true);
-              try { await controlJob(client, target, action); }
-              catch (error) {
-                if (denied(error)) expire();
-                else fail('Job control was not confirmed. Check the current state.');
-              } finally { wait(false); }
+            control={(target, action) => {
+              void (async () => {
+                wait(true);
+                try { await controlJob(client, target, action); }
+                catch (error) {
+                  if (denied(error)) expire();
+                  else fail('Job control was not confirmed. Check the current state.');
+                } finally { wait(false); }
+              })();
             }} /> : <p>Unavailable</p>}
         {open && job?.state === 'blocked' && <Blocked document={document} jobId={job.id} jobs={snapshot.jobs}
           {...{ scene, signal, expire, send }} ready={false} />}
@@ -728,7 +731,7 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
         <div className="scene-row">
           <Button disabled={!marks.length || mode.drawing} onClick={() => paint(list => list.slice(0, -1))}>Undo mark</Button>
           <Button {...tour('refine-marks')} aria-busy={busy} disabled={!ready || !marks.length || mode.drawing || submitted(mode)} tone="primary"
-            onClick={() => refine({ kind: 'mask', marks })}>Refine marked area</Button>
+            onClick={() => { void refine({ kind: 'mask', marks }); }}>Refine marked area</Button>
         </div>
         {!mode.drawing && submitted(mode) && <p>These marks were submitted. Change them to refine again.</p>}
       </>}
@@ -817,15 +820,15 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
               <option value="reconstruct">Local fill</option><option value="inpaint">Regenerate entire background</option>
             </>}
           </select></label>}
-        {repaintable && <Button disabled={!ready || account.generationDisabled} onClick={() => send('/jobs/' + flag.jobId + '/control', {
+        {repaintable && <Button disabled={!ready || account.generationDisabled} onClick={() => { void send('/jobs/' + flag.jobId + '/control', {
           kind: 'retryElement', issueId: flag.issueId, elementId: selected, strategy: strategies.get(flag.issueId) || undefined,
-        })}>Retry element</Button>}
+        }); }}>Retry element</Button>}
       </div>)}
       {!account.generationDisabled && element?.kind === 'prop' && variant.maskId && <Button {...tour('refine')} disabled={pending} onClick={() =>
-        show(selected, async () => {
+        { void show(selected, async () => {
           await document.image(variant.sourceId, variant.crop.source);
           return { kind: 'mask', id: variant.id, marks: [] };
-        })}>Refine cutout</Button>}
+        }); }}>Refine cutout</Button>}
       {candidates.map(({ variantId, jobId }, i) => <Button key={jobId} {...!i && tour('candidate')} disabled={pending}
         onClick={() => compareCandidate(variantId, jobId)}>Compare candidate {i + 1}</Button>)}
     </>}
@@ -878,7 +881,7 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
               with a fresh seed. This pair stays saved.</p>
             <GenerationReady.Consumer>{canGenerate =>
               <Button disabled={!ready || !canGenerate || !!inspection || pending || !eligible || !!unverified ||
-                !pairsSettled || variant?.id !== group.request.variantId} onClick={() => submitComparison(group.request.prompt)}>
+                !pairsSettled || variant?.id !== group.request.variantId} onClick={() => { void submitComparison(group.request.prompt); }}>
                 Start a new comparison
               </Button>}
             </GenerationReady.Consumer>
@@ -955,7 +958,7 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
         {draws ? <Button {...tour('draw')} tone="primary" disabled={!ready || !canGenerate || pending || painting.has(selected)}
           onClick={() => draw(selected, prompt.trim())}>Draw the change</Button>
           : <Button {...tour('generate')} disabled={!ready || !canGenerate || !prompt.trim()}
-            onClick={() => refine({ kind: 'prompt', prompt })}>Generate variant</Button>}
+            onClick={() => { void refine({ kind: 'prompt', prompt }); }}>Generate variant</Button>}
         {saved && account.localMaterialRouting && <Button tone="quiet" disabled={!ready || !canGenerate || pending}
           onClick={() => draw(selected, saved.prompt, saved.drawing)}>
           {painting.has(selected) ? 'Show painting progress' : 'Continue saved drawing'}</Button>}
@@ -969,12 +972,12 @@ export function LiveScene({ controller, document, project, snapshot, status, inf
             <p>Run two jobs on the same prop, one with Structure Control and one with Kontext. {advertisement.limit}</p>
           </>}
           {unverified ? <Button disabled={!ready || !canGenerate || unverified.elementId !== selected
-            || unverified.variantId !== variant.id} onClick={() => submitComparison(unverified.prompt, unverified)}>
+            || unverified.variantId !== variant.id} onClick={() => { void submitComparison(unverified.prompt, unverified); }}>
             Recheck comparison submission</Button>
             : material ? <Button disabled={!ready || !canGenerate || !eligible || !pairsSettled || !prompt.trim()}
-              onClick={() => submitComparison(prompt)}>Try Structure Control</Button>
+              onClick={() => { void submitComparison(prompt); }}>Try Structure Control</Button>
             : !ownGroup && <Button disabled={!ready || !canGenerate || !eligible || !prompt.trim()}
-              onClick={() => submitComparison(prompt)}>Compare both</Button>}
+              onClick={() => { void submitComparison(prompt); }}>Compare both</Button>}
         </div>}
       </>;
       })()}

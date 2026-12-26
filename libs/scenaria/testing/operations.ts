@@ -6,8 +6,8 @@ import { approval } from './scenes.ts';
 
 // Node-only synthetic provider. Keep Sharp out of the browser fixture exports.
 export const fakeOperations: ImageOperations = {
-  async available(workflow) {
-    return workflow.id === 'garden' && workflow.version === 'v1';
+  available(workflow) {
+    return Promise.resolve(workflow.id === 'garden' && workflow.version === 'v1');
   },
   async run(input, signal) {
     signal.throwIfAborted();

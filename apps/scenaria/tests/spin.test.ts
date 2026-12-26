@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { restAfter, turnReels, type Turn } from '../studio/scene/spin.ts';
 
-test('reels turn until they are stopped, then slow down and rest on the saved scene', () => {
+void test('reels turn until they are stopped, then slow down and rest on the saved scene', () => {
   const length = 9;
   for (const frames of [1, 7, 48, 49, 50, 200]) {
     let turn: Turn = { offset: 0 };
@@ -26,14 +26,14 @@ test('reels turn until they are stopped, then slow down and rest on the saved sc
   }
 });
 
-test('a stop that spans a hidden tab ends at rest', () => {
+void test('a stop that spans a hidden tab ends at rest', () => {
   assert.deepEqual(turnReels({ offset: 3.5 }, 600, false, 9), { offset: 0 });
   const stopping = turnReels({ offset: 8 }, 1 / 60, false, 9);
   assert.ok(stopping.offset);
   assert.deepEqual(turnReels(stopping, 600, false, 9), { offset: 0 });
 });
 
-test('a stopping reel can spin again, and a reel at rest stays there', () => {
+void test('a stopping reel can spin again, and a reel at rest stays there', () => {
   assert.deepEqual(turnReels({ offset: 0 }, 1 / 60, false, 9), { offset: 0 });
   const stopping = turnReels({ offset: 8 }, 1 / 60, false, 9);
   assert.equal(stopping.stop?.at, 18);
@@ -42,7 +42,7 @@ test('a stopping reel can spin again, and a reel at rest stays there', () => {
   assert.ok(again.offset > 8 && again.offset < 9);
 });
 
-test('slow frames get as much rest as they took, and stop the reels in the same time', () => {
+void test('slow frames get as much rest as they took, and stop the reels in the same time', () => {
   assert.equal(restAfter(16.7), 0);
   assert.equal(restAfter(50), 0);
   assert.equal(restAfter(300), 300);

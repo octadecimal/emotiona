@@ -3,7 +3,7 @@ import test from 'node:test';
 import { approval } from '../../../libs/scenaria/testing/index.ts';
 import { adjust, group, setRegion, stillCurrent, ungroup, validated } from '../studio/concept/plan.ts';
 
-test('a pending confirmation cannot follow a new concept, revision or corrected opening', () => {
+void test('a pending confirmation cannot follow a new concept, revision or corrected opening', () => {
   const draft = structuredClone(approval);
   const reviewed = validated(draft)!;
   assert.ok(stillCurrent(reviewed, validated(draft)));
@@ -14,7 +14,7 @@ test('a pending confirmation cannot follow a new concept, revision or corrected 
   assert.ok(!stillCurrent(reviewed, null));
 });
 
-test('approval accepts different prop counts and rejects missing roles, malformed regions and unknown symbols', () => {
+void test('approval accepts different prop counts and rejects missing roles, malformed regions and unknown symbols', () => {
   const draft = structuredClone(approval);
   draft.elements.push({ id: 'third', kind: 'prop', name: 'Lamp', region: { x: 1, y: 1, width: 12, height: 15 } });
   draft.roots.push('third');
@@ -32,7 +32,7 @@ test('approval accepts different prop counts and rejects missing roles, malforme
   assert.equal(validated({ ...draft, grid }), null);
 });
 
-test('an opening can touch the frame edges but cannot cross them or miss the frame', () => {
+void test('an opening can touch the frame edges but cannot cross them or miss the frame', () => {
   const draft = structuredClone(approval);
   const exact = { x: 52, y: 22, width: 216, height: 136 };
   draft.grid.opening = exact;
@@ -43,13 +43,13 @@ test('an opening can touch the frame edges but cannot cross them or miss the fra
   }
 });
 
-test('grouping cannot silently raise the background over intervening subjects', () => {
+void test('grouping cannot silently raise the background over intervening subjects', () => {
   const draft = structuredClone(approval);
   assert.throws(() => group(draft, ['left', 'plate']), /adjacent/i);
   assert.deepEqual(draft, approval);
 });
 
-test('nested groups retain individual subject identity and can be ungrouped in order', () => {
+void test('nested groups retain individual subject identity and can be ungrouped in order', () => {
   const draft = structuredClone(approval);
   const pair = group(draft, ['right', 'left']);
   const assembly = group(draft, ['frame', pair]);
@@ -66,7 +66,7 @@ test('nested groups retain individual subject identity and can be ungrouped in o
   assert.equal(snapshot.elements.length, 7);
 });
 
-test('source-pixel gestures round once and clamp the moved or resized edge', () => {
+void test('source-pixel gestures round once and clamp the moved or resized edge', () => {
   const start = { x: 52, y: 20, width: 101, height: 84 };
   const source = { width: 320, height: 180 };
   assert.deepEqual(adjust(start, source, false, 2.7, -2.3), { ...start, x: 55, y: 18 });

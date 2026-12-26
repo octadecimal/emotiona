@@ -37,7 +37,7 @@ async function start(page: Page) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.evaluate(() => {
     const clicks: string[][] = [], said: string[] = [];
-    Object.assign(window, { clicks, said });
+    window.scenariaTestClicks = clicks; window.scenariaTestSaid = said;
     // Screen readers hear each change of this region, and an empty one says nothing.
     let last = '';
     new MutationObserver(() => {
@@ -48,8 +48,8 @@ async function start(page: Page) {
     addEventListener('click', ({ isTrusted, target }) => {
       const control = !isTrusted && target instanceof Element && target.closest('.tour-stage button');
       if (!control) return;
-      const step = document.querySelector('.tour-count')!.textContent!.match(/(\d+) of/)![1]!;
-      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent!]);
+      const step = document.querySelector('.tour-count')!.textContent.match(/(\d+) of/)![1]!;
+      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent]);
     }, true);
   });
   const before = await kept(page);
@@ -65,13 +65,13 @@ async function start(page: Page) {
     expect(requests.filter(request => !/^GET \/(assets\/|session$)/.test(request))).toEqual([]);
     expect(await kept(page)).toBe(before);
     await expect(page.locator('[data-first-sample]')).toHaveCount(rebuilt ? 0 : 1);
-    return page.evaluate(() => (window as unknown as { clicks: string[][] }).clicks);
+    return page.evaluate(() => window.scenariaTestClicks);
   };
 }
 
 /** Each step was announced once, whole and in one piece, and so was the end. */
 async function announced(page: Page) {
-  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([
+  expect(await page.evaluate(() => window.scenariaTestSaid)).toEqual([
     ...redesignSteps.map(({ title, body, note }, index) => ['Step ' + (index + 1) + ' of 8. ' + title + '.', body, note].filter(Boolean).join(' ')),
     'That’s a redesign. Select, describe, compare, apply. Your original stays saved if you change your mind.',
   ]);
@@ -186,9 +186,9 @@ test('at normal motion the tour plays to the end by itself', async ({ page }) =>
   // Every place the divider goes, because a slow machine misses most of them between two looks.
   await page.evaluate(() => {
     const splits = new Set<string>();
-    Object.assign(window, { splits });
+    window.scenariaTestSplits = splits;
     new MutationObserver(changes => {
-      for (const { target } of changes) if ((target as Element).matches('[role="separator"][aria-label="Compare scenes"]')) splits.add((target as Element).getAttribute('aria-valuenow')!);
+      for (const { target } of changes) if (target instanceof Element && target.matches('[role="separator"][aria-label="Compare scenes"]')) splits.add(target.getAttribute('aria-valuenow')!);
     }).observe(document, { subtree: true, attributeFilter: ['aria-valuenow'] });
   });
   const steps = new Set<string>();
@@ -202,7 +202,7 @@ test('at normal motion the tour plays to the end by itself', async ({ page }) =>
   steps.add((await card(page).getByRole('heading').textContent())!);
   await expect(button(page, 'Try it in this sample')).toBeFocused();
   expect([...steps]).toEqual([...redesignSteps.map(({ title }) => title), 'That’s a redesign']);
-  expect(await page.evaluate(() => (window as unknown as { splits: Set<string> }).splits.size)).toBeGreaterThan(20);
+  expect(await page.evaluate(() => window.scenariaTestSplits.size)).toBeGreaterThan(20);
   await expect(variant(page)).toHaveValue('sample-job-1-result');
   await announced(page);
   named(await finish());

@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as policy from '../hosted/policy.ts';
 import { r2 } from '../hosted/r2.ts';
 
-test('reject missing, shadowed or widened egress policy and a changed worker identity', () => {
+void test('reject missing, shadowed or widened egress policy and a changed worker identity', () => {
   const origin = 'http://100.90.80.70:8188';
   const rules = policy.hostRules(origin, 61002);
   const grant = { grants: [{ src: ['tag:scenaria-vps'], dst: ['100.90.80.70'], ip: ['tcp:8188'] }] };
@@ -30,7 +30,7 @@ test('reject missing, shadowed or widened egress policy and a changed worker ide
   }
 });
 
-test('R2 requires a private bucket configuration and explicit credentials', () => {
+void test('R2 requires a private bucket configuration and explicit credentials', () => {
   const config = { R2_ACCOUNT: 'a'.repeat(32), R2_BUCKET: 'scenaria-test', R2_ACCESS_KEY: 'test',
     R2_SECRET_KEY: 'test', R2_PRIVATE: 'yes' };
   assert.ok(r2(config));

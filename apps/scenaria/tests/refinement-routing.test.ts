@@ -22,6 +22,10 @@ import { openScene } from '../../../libs/scenaria/revisions/index.ts';
 import { seedRedesignScene } from '../tools/trial-scene.ts';
 import { detachedSeed, redesignProvider } from './redesign-provider.ts';
 import 'tsx/esm';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
+import { bodyOf, SessionToken, RefinementBody, CandidateBody, CandidateCheckpoint } from './response.ts';
+import { JobView, ShapeDrawing } from '../../../libs/scenaria/contracts/index.ts';
+import { z } from 'zod';
 
 const { createApi } = await import('../api/http.ts');
 
@@ -32,7 +36,7 @@ function memoryStore(objects = new Map<string, Buffer>()): PrivateStore {
   };
 }
 
-test('classifyRefinement distinguishes offline color, approved material changes, and excluded classes', () => {
+void test('classifyRefinement distinguishes offline color, approved material changes, and excluded classes', () => {
   assert.equal(classifyRefinement('Make this cobalt blue', 'Left lantern').kind, 'color');
   assert.equal(classifyRefinement('Make the whole lantern gold', 'Left lantern').kind, 'color');
 
@@ -128,7 +132,7 @@ async function localFixture(t: TestContext,
   const headers = (response: typeof guest) => ({
     origin,
     cookie: String(response.headers['set-cookie']).split(';')[0]!,
-    'x-csrf-token': String(response.json().csrfToken),
+    'x-csrf-token': String(bodyOf(response, SessionToken).csrfToken),
   });
   const login = await app.inject({ method: 'POST', url: '/session', headers: headers(guest),
     payload: { username: 'artist', password: 'test' } });
@@ -151,10 +155,10 @@ async function localFixture(t: TestContext,
     method: 'POST', url: base + '/refinements', headers: artist,
     payload: { requestId, payload: { kind: 'refine', ...target, change: { kind: 'shape', prompt, drawing } }, ...more },
   });
-  return { dir, artworkRoot, db, app, scope, scene, target, base, artist, login: login.json(), submit, room, draw };
+  return { dir, artworkRoot, db, app, scope, scene, target, base, artist, login: bodyOf(login, z.object({ localMaterialRouting: z.boolean().optional() })), submit, room, draw };
 }
 
-test('local default routing runs Structure Control for material prompts and preserves existing routes', async t => {
+void test('local default routing runs Structure Control for material prompts and preserves existing routes', async t => {
   const { dir, artworkRoot, db, scope, submit, login } = await localFixture(t);
   assert.equal(login.localMaterialRouting, true);
 
@@ -170,7 +174,7 @@ test('local default routing runs Structure Control for material prompts and pres
   // 1. Qualifying material prompt -> flux-control/v1 with frozen designRun.
   const mat = await submit('mat-1', 'Give this lantern a green patinated bronze finish');
   assert.equal(mat.statusCode, 201);
-  const matJobId = mat.json().id;
+  const matJobId = bodyOf(mat, JobView).id;
   const matSpec = db.read(tx => frozen(tx, scope.projectId, matJobId));
   assert.deepEqual(matSpec.workflow, { id: 'flux-control', version: 'v1' });
   assert.equal(matSpec.designRun?.processing, 'design-control-v1');
@@ -178,14 +182,14 @@ test('local default routing runs Structure Control for material prompts and pres
   const matJob = db.read(tx => getJob(tx, scope.projectId, matJobId))!;
   assert.equal(matJob.state, 'completed');
   const matCandidate = db.read(tx => getArtwork(tx, scope.projectId,
-    (matJob.checkpoint as { candidate: string }).candidate));
+    CandidateCheckpoint.parse(matJob.checkpoint).candidate));
   assert.deepEqual(matCandidate.workflow, { id: 'flux-control', version: 'v1' });
 
   // 2. Precise offline color -> guided-color/v1 (offline, no provider call).
   const beforeRequests = server.requests;
   const col = await submit('col-1', 'Make this cobalt blue');
   assert.equal(col.statusCode, 201);
-  const colJobId = col.json().id;
+  const colJobId = bodyOf(col, JobView).id;
   assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, colJobId)).workflow, { id: 'guided-color', version: 'v1' });
   await runTurn(db, provider, worker.handler);
   assert.equal(db.read(tx => getJob(tx, scope.projectId, colJobId))?.state, 'completed');
@@ -200,7 +204,7 @@ test('local default routing runs Structure Control for material prompts and pres
   ] as const) {
     const res = await submit(id, prompt);
     assert.equal(res.statusCode, 201);
-    const jobId = res.json().id;
+    const jobId = bodyOf(res, JobView).id;
     assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, jobId)).workflow, { id: 'flux-variant', version: 'v4' }, prompt);
     await runTurn(db, provider, worker.handler);
     assert.equal(db.read(tx => getJob(tx, scope.projectId, jobId))?.state, 'completed', prompt);
@@ -210,7 +214,7 @@ test('local default routing runs Structure Control for material prompts and pres
   await backupPoint(dir, memoryStore());
 });
 
-test('partial and total failures keep Original intact and do not break other routes', async t => {
+void test('partial and total failures keep Original intact and do not break other routes', async t => {
   const { artworkRoot, db, scope, submit } = await localFixture(t);
   const server = await redesignProvider(true);
   t.after(server.close);
@@ -222,7 +226,7 @@ test('partial and total failures keep Original intact and do not break other rou
   server.unavailable.add('/models/controlnet');
   const blocked = await submit('mat-blocked', 'Give it a weathered bronze finish');
   assert.equal(blocked.statusCode, 201);
-  const blockedId = blocked.json().id;
+  const blockedId = bodyOf(blocked, JobView).id;
   await runTurn(db, provider, worker.handler);
   const blockedJob = db.read(tx => getJob(tx, scope.projectId, blockedId))!;
   assert.equal(blockedJob.state, 'blocked');
@@ -231,7 +235,7 @@ test('partial and total failures keep Original intact and do not break other rou
   const fallback = await submit('v4-ok', 'Make it darker and moodier');
   assert.equal(fallback.statusCode, 201);
   await runTurn(db, provider, worker.handler);
-  assert.equal(db.read(tx => getJob(tx, scope.projectId, fallback.json().id))?.state, 'completed');
+  assert.equal(db.read(tx => getJob(tx, scope.projectId, bodyOf(fallback, JobView).id))?.state, 'completed');
 
   // Total failure: provider offline leaves job waiting, Original unchanged.
   server.unavailable.clear();
@@ -239,40 +243,41 @@ test('partial and total failures keep Original intact and do not break other rou
   const waiting = await submit('mat-offline', 'Give it a polished brass surface');
   assert.equal(waiting.statusCode, 201);
   await runTurn(db, provider, worker.handler);
-  assert.equal(db.read(tx => getJob(tx, scope.projectId, waiting.json().id))?.state, 'waiting');
+  assert.equal(db.read(tx => getJob(tx, scope.projectId, bodyOf(waiting, JobView).id))?.state, 'waiting');
 });
 
-test('a loopback API that did not opt in keeps material prompts on the standard variant', async t => {
+void test('a loopback API that did not opt in keeps material prompts on the standard variant', async t => {
   const { db, scope, submit, login } = await localFixture(t, { optOut: true });
   assert.equal(login.localMaterialRouting, undefined);
   const res = await submit('no-opt-in', 'Give this lantern a green patinated bronze finish');
   assert.equal(res.statusCode, 201);
-  assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, res.json().id)).workflow,
+  assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, bodyOf(res, JobView).id)).workflow,
     { id: 'flux-variant', version: 'v4' });
 });
 
-test('the material grant covers only jobs routed by default', async t => {
+void test('the material grant covers only jobs routed by default', async t => {
   const { artworkRoot, db, scope, submit } = await localFixture(t);
   const routed = await submit('routed', 'Give it a weathered bronze finish');
-  const jobId = routed.json().id;
+  const jobId = bodyOf(routed, JobView).id;
   const spec = db.read(tx => frozen(tx, scope.projectId, jobId));
   assert.equal(spec.routed, true);
   // A restored fixed-family trial job has the same workflow but no grant.
-  const { routed: _, ...trial } = spec;
+  const trial = { ...spec };
+  delete trial.routed;
   db.write(tx => tx.run('UPDATE refinements SET spec=? WHERE project=? AND job=?',
     JSON.stringify(trial), scope.projectId, jobId));
   assert.throws(() => db.write(tx => checkDesignAccess(tx, scope.projectId, jobId, undefined, true)));
   const worker = creativeWorker(db, artworkRoot, { localMaterialRouting: true });
   let calls = 0;
-  const spy = async (): Promise<never> => { calls++; throw new Error('unexpected provider traffic'); };
+  const spy = (): Promise<never> => { return promiseOf(() => { calls++; throw new Error('unexpected provider traffic'); }); };
   await runTurn(db, { available: spy, probe: spy, run: spy }, worker.handler);
   assert.equal(calls, 0);
   assert.equal(db.read(tx => getJob(tx, scope.projectId, jobId))?.blockedReason, 'unknown_workflow');
 });
 
-test('a saved grant must match how the job was submitted', async t => {
+void test('a saved grant must match how the job was submitted', async t => {
   const { db, scope, submit } = await localFixture(t);
-  const jobId = (await submit('stripes', 'Add bronze stripes')).json().id;
+  const jobId = bodyOf(await submit('stripes', 'Add bronze stripes'), JobView).id;
   const spec = db.read(tx => frozen(tx, scope.projectId, jobId));
   assert.equal(spec.routed, undefined);
   const control = { ...spec, workflow: { id: 'flux-control', version: 'v1' },
@@ -281,7 +286,7 @@ test('a saved grant must match how the job was submitted', async t => {
   assert.throws(() => db.read(tx => validateFrozenInputs(tx, job, { ...control, routed: true })), MissingReference);
 });
 
-test('hosted API and hosted worker strictly exclude local material routing per D55', async t => {
+void test('hosted API and hosted worker strictly exclude local material routing per D55', async t => {
   for (const options of [{ hosted: true }, { privateDev: true }]) {
     const { db, artworkRoot, scope, submit, login } = await localFixture(t, options);
     assert.equal(login.localMaterialRouting, undefined);
@@ -289,7 +294,7 @@ test('hosted API and hosted worker strictly exclude local material routing per D
     // Material prompt on hosted API stays on flux-variant/v4.
     const res = await submit('hosted-mat', 'Give this lantern a green patinated bronze finish');
     assert.equal(res.statusCode, 201);
-    assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, res.json().id)).workflow,
+    assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, bodyOf(res, JobView).id)).workflow,
       { id: 'flux-variant', version: 'v4' });
 
     // Hosted API refuses explicit localMaterialRouting opt-in.
@@ -302,7 +307,7 @@ test('hosted API and hosted worker strictly exclude local material routing per D
   const { db, artworkRoot, scope, submit } = await localFixture(t);
   const mat = await submit('restored-mat', 'Give this lantern a green patinated bronze finish');
   assert.equal(mat.statusCode, 201);
-  const jobId = mat.json().id;
+  const jobId = bodyOf(mat, JobView).id;
   assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, jobId)).workflow, { id: 'flux-control', version: 'v1' });
 
   const localWorker = creativeWorker(db, artworkRoot, { localMaterialRouting: true });
@@ -310,7 +315,7 @@ test('hosted API and hosted worker strictly exclude local material routing per D
 
   const hostedWorker = creativeWorker(db, artworkRoot);
   let calls = 0;
-  const spy = async (): Promise<never> => { calls++; throw new Error('unexpected provider traffic'); };
+  const spy = (): Promise<never> => { return promiseOf(() => { calls++; throw new Error('unexpected provider traffic'); }); };
   await runTurn(db, { available: spy, probe: spy, run: spy }, hostedWorker.handler);
   assert.equal(calls, 0);
   const job = db.read(tx => getJob(tx, scope.projectId, jobId))!;
@@ -318,7 +323,7 @@ test('hosted API and hosted worker strictly exclude local material routing per D
   assert.equal(job.blockedReason, 'unknown_workflow');
 });
 
-test('only a wider base, steps, leaves and handles open the drawing step', () => {
+void test('only a wider base, steps, leaves and handles open the drawing step', () => {
   const shape = (prompt: string, name = 'Left statue') => {
     const route = classifyRefinement(prompt, name);
     return route.kind === 'shape' ? route.tool : route.kind === 'default' ? route.reason : route.kind;
@@ -398,14 +403,15 @@ test('only a wider base, steps, leaves and handles open the drawing step', () =>
   assert.equal(workflowMethodLabel('flux-outline'), 'Structure Control');
 });
 
-test('a shape change needs the local worker, a registered prop and room', () => {
+void test('a shape change needs the local worker, a registered prop and room', () => {
   const target = { maskId: 'coverage', effects: {}, crop: { region: { width: 64, height: 64 }, output: { width: 64, height: 64 } } };
-  const plan = (local: boolean, room: boolean, from = target) => planRefinementRoute('Add two large curved handles', 'Stone urn', from, local, room);
+  const plan = (local: boolean, room: boolean, from: Parameters<typeof planRefinementRoute>[2] = target) => planRefinementRoute('Add two large curved handles', 'Stone urn', from, local, room);
   assert.equal(plan(true, true).kind, 'shape');
   assert.deepEqual(plan(false, true), { kind: 'default', method: 'Standard variant', workflow: { id: 'flux-variant', version: 'v4' }, reason: 'shape-hosted' });
-  assert.equal((plan(true, false) as { reason?: string }).reason, 'shape-room');
-  assert.equal((plan(false, false) as { reason?: string }).reason, 'shape-hosted');
-  assert.equal((plan(true, true, { ...target, maskId: undefined as never }) as { reason?: string }).reason, 'structural');
+  const reason = (route: ReturnType<typeof plan>) => 'reason' in route ? route.reason : undefined;
+  assert.equal(reason(plan(true, false)), 'shape-room');
+  assert.equal(reason(plan(false, false)), 'shape-hosted');
+  assert.equal(reason(plan(true, true, { ...target, maskId: undefined })), 'structural');
   // Room is no concern of any other route.
   assert.equal(planRefinementRoute('Weathered bronze finish', 'Stone urn', target, true).kind, 'material');
   assert.equal(planRefinementRoute('Weathered bronze finish', 'Stone urn', target, true, false).kind, 'material');
@@ -417,7 +423,7 @@ const handles = (room: Region) => ({ room, ops: [
 ] });
 const wider = (room: Region) => ({ room, ops: [{ tool: 'stretch', box: { x: 16, y: 150, width: 20, height: 9 }, width: 30 }] });
 
-test('a drawn shape change runs the redrawn outline in the prop\'s room and keeps its contact point', async t => {
+void test('a drawn shape change runs the redrawn outline in the prop\'s room and keeps its contact point', async t => {
   const { dir, artworkRoot, db, app, scope, scene, target, base, artist, room, draw, submit } = await localFixture(t);
   assert.deepEqual(room, { x: 0, y: 76, width: 56, height: 92 });
   const server = await redesignProvider(true);
@@ -439,7 +445,7 @@ test('a drawn shape change runs the redrawn outline in the prop\'s room and keep
     { room, ops: [{ tool: 'brush', color: '#743e28', size: 6, points: [{ x: 70, y: 110 }] }] })).statusCode, 400);
   // The same words without a drawing keep today's method.
   const plain = await submit('plain', 'Add two large curved handles');
-  assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, plain.json().id)).workflow, { id: 'flux-variant', version: 'v4' });
+  assert.deepEqual(db.read(tx => frozen(tx, scope.projectId, bodyOf(plain, JobView).id)).workflow, { id: 'flux-variant', version: 'v4' });
   await runTurn(db, provider, worker.handler);
 
   let last = '';
@@ -449,7 +455,7 @@ test('a drawn shape change runs the redrawn outline in the prop\'s room and keep
   ] as const) {
     const sent = await draw(id, prompt, drawing);
     assert.equal(sent.statusCode, 201, prompt);
-    const jobId = sent.json().id;
+    const jobId = bodyOf(sent, JobView).id;
     const spec = db.read(tx => frozen(tx, scope.projectId, jobId));
     assert.deepEqual(spec.workflow, { id: 'flux-outline', version: 'v1' });
     assert.equal(spec.routed, true);
@@ -461,19 +467,22 @@ test('a drawn shape change runs the redrawn outline in the prop\'s room and keep
     const job = db.read(tx => getJob(tx, scope.projectId, jobId))!;
     assert.equal(job.state, 'completed', prompt);
     assert.equal(server.methods.at(-1), 'ControlNetApplyAdvanced');
-    const candidateId = (job.checkpoint as { candidate: string }).candidate;
+    const candidateId = CandidateCheckpoint.parse(job.checkpoint).candidate;
     const made = db.read(tx => getArtwork(tx, scope.projectId, candidateId));
     assert.deepEqual(made.variant.crop, { source: spec.parent.crop.source, region: room, output: { width: 56, height: 92 } });
-    assert.equal(made.settings.denoise ?? (made.settings.settings as { denoise: number }).denoise, denoise);
+    assert.equal(made.settings.denoise ?? z.object({ denoise: z.number() }).parse(made.settings.settings).denoise, denoise);
     assert.deepEqual(made.settings.sourceBounds, room);
     // The contact point is the same picture pixel as before: (20, 73) in the crop at (6, 84).
     assert.deepEqual(made.variant.pivot, { x: 26, y: 81 });
     // The drawing comes back with the candidate, so the editor can reopen it after a reload.
     const shown = await app.inject({ url: base + '/candidates/' + candidateId, headers: artist });
-    assert.deepEqual(shown.json().artwork.settings.operation.drawing, drawing);
-    assert.equal(shown.json().artwork.settings.seed, undefined);
+    const { settings } = bodyOf(shown, CandidateBody).artwork;
+    assert.deepEqual(z.object({ drawing: ShapeDrawing }).parse(settings.operation).drawing, drawing);
+    assert.equal(settings.seed, undefined);
     const details = await app.inject({ url: base + '/refinements/' + jobId, headers: artist });
-    assert.deepEqual(details.json().operation.drawing, drawing);
+    const { operation } = bodyOf(details, RefinementBody);
+    assert.ok(operation.kind === 'regenerate');
+    assert.deepEqual(operation.drawing, drawing);
     last = candidateId;
   }
   // Applying keeps both versions, and undoing puts the original back.
@@ -486,7 +495,7 @@ test('a drawn shape change runs the redrawn outline in the prop\'s room and keep
   await backupPoint(dir, memoryStore());
 });
 
-test('a hosted worker blocks a restored outline job, and a retired outline retry upgrades with its drawing', async t => {
+void test('a hosted worker blocks a restored outline job, and a retired outline retry upgrades with its drawing', async t => {
   const { artworkRoot, db, app, scope, base, artist, room, draw } = await localFixture(t);
   const server = await redesignProvider(true);
   t.after(server.close);
@@ -495,17 +504,17 @@ test('a hosted worker blocks a restored outline job, and a retired outline retry
   const state = (id: string) => db.read(tx => getJob(tx, scope.projectId, id))!;
 
   // A store restored onto a hosted worker never reaches Structure Control (D55).
-  const restored = (await draw('restored', 'Add two large curved handles', handles(room))).json();
+  const restored = bodyOf(await draw('restored', 'Add two large curved handles', handles(room)), JobView);
   let traffic = 0;
-  const probe = async () => { traffic++; throw new Error('Unexpected traffic'); };
+  const probe = () => { return promiseOf(() => { traffic++; throw new Error('Unexpected traffic'); }); };
   await runTurn(db, { probe, available: probe, run: probe }, creativeWorker(db, artworkRoot).handler);
   assert.equal(traffic, 0);
   assert.equal(state(restored.id).blockedReason, 'unknown_workflow');
 
-  const original = (await draw('source', 'Add two large curved handles', handles(room))).json();
+  const original = bodyOf(await draw('source', 'Add two large curved handles', handles(room)), JobView);
   await runTurn(db, local.provider(server.origin), local.handler);
   assert.equal(state(original.id).state, 'completed');
-  const candidate = (state(original.id).checkpoint as { candidate: string }).candidate;
+  const candidate = CandidateCheckpoint.parse(state(original.id).checkpoint).candidate;
   const old = db.read(tx => frozen(tx, scope.projectId, original.id));
   const issueId = db.write(tx => reportIssue(tx, scope.projectId, original.id, { elementId: 'left', text: 'Check the handles' }));
   const path = '/jobs/' + original.id + '/control';
@@ -514,28 +523,28 @@ test('a hosted worker blocks a restored outline job, and a retired outline retry
   assert.equal(repeat.statusCode, 200, repeat.body);
   // The version is retired (D70). The repeat blocks, and only an explicit upgrade moves it on.
   db.write(tx => {
-    for (const id of [original.id, repeat.json().id]) {
+    for (const id of [original.id, bodyOf(repeat, JobView).id]) {
       tx.run("UPDATE refinements SET spec=json_set(spec,'$.workflow.version','retired') WHERE job=?", id);
     }
     tx.run("UPDATE artwork_variants SET record=json_set(record,'$.workflow.version','retired') WHERE id=?", candidate);
   });
   await runTurn(db, { probe, available: probe, run: probe }, local.handler);
   assert.equal(traffic, 0);
-  assert.equal(state(repeat.json().id).blockedReason, 'unknown_workflow');
-  const details = (await app.inject({ url: base + '/refinements/' + repeat.json().id, headers: artist })).json();
+  assert.equal(state(bodyOf(repeat, JobView).id).blockedReason, 'unknown_workflow');
+  const details = bodyOf(await app.inject({ url: base + '/refinements/' + bodyOf(repeat, JobView).id, headers: artist }), RefinementBody);
   assert.equal(details.canUpgrade, true);
-  const upgraded = await post(path, { ...action, requestId: 'upgrade', workflow: 'latest', upgradeOf: repeat.json().id });
+  const upgraded = await post(path, { ...action, requestId: 'upgrade', workflow: 'latest', upgradeOf: bodyOf(repeat, JobView).id });
   assert.equal(upgraded.statusCode, 200, upgraded.body);
-  const next = db.read(tx => frozen(tx, scope.projectId, upgraded.json().id));
+  const next = db.read(tx => frozen(tx, scope.projectId, bodyOf(upgraded, JobView).id));
   assert.deepEqual(next.workflow, { id: 'flux-outline', version: 'v1' });
   assert.deepEqual(next.operation, old.operation);
   assert.deepEqual(next.designInput, old.designInput);
   // The room still holds the registered crop, and the upgrade paints from the same drawing.
   await runTurn(db, local.provider(server.origin), local.handler);
-  assert.equal(state(upgraded.json().id).state, 'completed');
+  assert.equal(state(bodyOf(upgraded, JobView).id).state, 'completed');
 });
 
-test('a shape change stays off without the local worker and rejects a part that came out separate', async t => {
+void test('a shape change stays off without the local worker and rejects a part that came out separate', async t => {
   for (const options of [{ hosted: true }, { optOut: true }]) {
     const { db, scope, room, draw } = await localFixture(t, options);
     assert.equal((await draw('handles', 'Add two large curved handles', handles(room))).statusCode, 409);
@@ -551,25 +560,27 @@ test('a shape change stays off without the local worker and rejects a part that 
   const drawing = handles(room);
   const sent = await draw('handles', 'Add two large curved handles', drawing);
   assert.equal(sent.statusCode, 201);
-  const spec = db.read(tx => frozen(tx, scope.projectId, sent.json().id));
+  const spec = db.read(tx => frozen(tx, scope.projectId, bodyOf(sent, JobView).id));
   assert.deepEqual(spec.workflow, { id: 'flux-outline', version: 'v1' });
   assert.equal(spec.routed, undefined);
   assert.equal(spec.designRun?.seed, detachedSeed);
   await runTurn(db, provider, worker.handler);
-  const job = db.read(tx => getJob(tx, scope.projectId, sent.json().id))!;
+  const job = db.read(tx => getJob(tx, scope.projectId, bodyOf(sent, JobView).id))!;
   assert.equal(job.state, 'blocked');
   assert.equal(job.blockedReason, 'detached_output');
-  const details = (await app.inject({ url: base + '/refinements/' + job.id, headers: artist })).json();
+  const details = bodyOf(await app.inject({ url: base + '/refinements/' + job.id, headers: artist }), RefinementBody);
   assert.equal(details.warning, 'The added part came out separate from the prop. It can’t be used, and nothing changed.');
   assert.equal(details.canUpgrade, false);
   // The drawing stays with the blocked request, for Try again and Edit the drawing after a reload.
+  assert.ok(details.operation.kind === 'regenerate' && details.operation.drawing);
   assert.deepEqual(details.operation.drawing, drawing);
   const again = await draw('handles-again', 'Add two large curved handles', details.operation.drawing);
   assert.equal(again.statusCode, 201);
-  assert.notEqual(again.json().id, job.id);
+  assert.notEqual(bodyOf(again, JobView).id, job.id);
   // Any other rejection of a drawn result doesn't blame the drawing.
   db.write(tx => tx.run(`UPDATE worker_jobs SET job=json_set(job, '$.blockedReason', 'rejected_output') WHERE id=?`, job.id));
-  const other = (await app.inject({ url: base + '/refinements/' + job.id, headers: artist })).json();
+  const other = bodyOf(await app.inject({ url: base + '/refinements/' + job.id, headers: artist }), RefinementBody);
   assert.equal(other.warning, 'The painted picture couldn’t be used, and nothing changed. Try again.');
+  assert.ok(other.operation.kind === 'regenerate');
   assert.deepEqual(other.operation.drawing, drawing);
 });

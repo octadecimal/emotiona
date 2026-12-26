@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { colorTarget, recolor } from '../../../libs/scenaria/refinements/color.ts';
 
-test('only single whole-prop color requests use the color workflow', () => {
+void test('only single whole-prop color requests use the color workflow', () => {
   const parse = (prompt: string) => colorTarget(prompt, 'Left lantern');
   for (const prompt of ['Recolor it cobalt blue', 'Make the whole lantern cobalt blue.',
     ' Please change the color of this prop to cobalt blue! ', 'Paint the left lantern #0047AB',
@@ -19,7 +19,7 @@ test('only single whole-prop color requests use the color workflow', () => {
   }
 });
 
-test('flat props take the requested color regardless of the original brightness', () => {
+void test('flat props take the requested color regardless of the original brightness', () => {
   for (const value of [0, 30, 128, 240, 255]) {
     for (const hex of ['#000000', '#ffffff', '#ff0000', '#0047ab']) {
       const pixel = Uint8Array.of(value, value, value, 255);
@@ -29,7 +29,7 @@ test('flat props take the requested color regardless of the original brightness'
   }
 });
 
-test('a barely visible edge does not shift a flat black or white target', () => {
+void test('a barely visible edge does not shift a flat black or white target', () => {
   for (const target of [0, 255]) {
     const pixels = Uint8Array.of(128, 128, 128, 255, target, target, target, 1);
     recolor(pixels, target === 0 ? '#000000' : '#ffffff');
@@ -37,7 +37,7 @@ test('a barely visible edge does not shift a flat black or white target', () => 
   }
 });
 
-test('visible tone dominates low-coverage fringe and retains dark and light gradients', () => {
+void test('visible tone dominates low-coverage fringe and retains dark and light gradients', () => {
   for (const base of [30, 240]) {
     for (const hex of ['#000000', '#ffffff', '#ff0000']) {
       const ramp = Uint8Array.from([-10, -5, 0, 0, 0, 5, 10].flatMap(d => [base + d, base + d, base + d, 255])
@@ -52,7 +52,7 @@ test('visible tone dominates low-coverage fringe and retains dark and light grad
   }
 });
 
-test('black and white targets keep a visible ramp on both sides of the midtone', () => {
+void test('black and white targets keep a visible ramp on both sides of the midtone', () => {
   for (const hex of ['#000000', '#ffffff']) {
     const ramp = Uint8Array.from([0, 50, 128, 180, 255].flatMap(y => [y, y, y, 255]));
     recolor(ramp, hex);
@@ -60,7 +60,7 @@ test('black and white targets keep a visible ramp on both sides of the midtone',
   }
 });
 
-test('the color ramp retains highlights, shadow detail, coverage and hidden RGB', () => {
+void test('the color ramp retains highlights, shadow detail, coverage and hidden RGB', () => {
   const pixels = Uint8Array.from([0, 30, 78, 128, 192, 245, 255].flatMap(value =>
     [value, value, value, value === 78 ? 64 : 255]).concat([70, 100, 170, 0]));
   const before = pixels.slice();

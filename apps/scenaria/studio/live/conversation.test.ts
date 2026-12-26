@@ -20,7 +20,7 @@ const receipt: ComparisonReceipt = {
   ],
 };
 
-test('one receipt key survives paging across adjacent openings', () => {
+void test('one receipt key survives paging across adjacent openings', () => {
   const jobs: JobSnapshot['jobs'] = receipt.members.map(({ jobId, requestId }) => ({
     id: jobId, requestId, comparisonId: 'pair', state: 'queued', progress: 0, warning: null,
     pauseRequested: false, attempt: 1, result: null,
@@ -34,7 +34,7 @@ test('one receipt key survives paging across adjacent openings', () => {
   assert.equal(chat.before, 3);
   const snapshot: JobSnapshot = { projectId: 'project', jobs, comparisons: [receipt], chat, cursor: 107 };
   const latest = projectConversation(snapshot, [chat], scene());
-  const paged = projectConversation(snapshot, [chat, workbenchPage(history, chat.before!)], scene());
+  const paged = projectConversation(snapshot, [chat, workbenchPage(history, chat.before)], scene());
   const hidden = projectConversation(snapshot, [{ entries: later, before: 10 }], scene());
   assert.equal(latest.entries.length, 50);
   assert.equal(paged.entries.length, 50);
@@ -51,14 +51,14 @@ test('one receipt key survives paging across adjacent openings', () => {
   assert.equal(chat.entries[0]?.jobId, 'kontext');
 });
 
-test('projects the 66-entry Workbench story under strict cursor paging', () => {
+void test('projects the 66-entry Workbench story under strict cursor paging', () => {
   const fixture = workbenchStory();
   const { snapshot, scene: document } = fixture;
   const latest = snapshot.chat;
   assert.equal(fixture.rows.length, 70);
   assert.equal(latest.entries.length, 50);
   assert.equal(latest.before, 21);
-  const earlier = fixture.history(latest.before!);
+  const earlier = fixture.history(latest.before);
   assert.equal(earlier.entries.length, 20);
   assert.equal(earlier.entries.at(-1)?.sequence, 20);
   assert.equal(earlier.before, null);
@@ -92,13 +92,13 @@ test('projects the 66-entry Workbench story under strict cursor paging', () => {
     e.kind === 'entry' && e.entry.message.kind === 'issue' ? [e.entry.message.text] : []),
   ['Soft edge on the tassel', 'Lettering clipped at the right edge']);
   assert.deepEqual(projected.entries.map(e => e.phase), [
-    ...Array(6).fill('concept'), ...Array(13).fill('build'), ...Array(47).fill('redesign'),
+    ...Array<string>(6).fill('concept'), ...Array<string>(13).fill('build'), ...Array<string>(47).fill('redesign'),
   ]);
   assert.equal(fixture.candidates.size, 7);
   assert.equal(fixture.candidates.get('comparison-2-flux-control-result')?.current, 'comparison-2-flux-control-result');
 });
 
-test('candidate responses match the editor guard and the saved urn binding', () => {
+void test('candidate responses match the editor guard and the saved urn binding', () => {
   const fixture = workbenchStory();
   const { snapshot, scene: document, candidates } = fixture;
   for (const receipt of snapshot.comparisons!) {
@@ -127,7 +127,7 @@ test('candidate responses match the editor guard and the saved urn binding', () 
   assert.equal(soften.superseded, true);
 });
 
-test('joins warning and activity by job and derives view and live independently across snapshots', () => {
+void test('joins warning and activity by job and derives view and live independently across snapshots', () => {
   const { snapshot, scene: document } = workbenchStory();
   const group = snapshot.comparisons![0]!;
   const [control, kontext] = group.members;

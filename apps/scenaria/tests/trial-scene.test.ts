@@ -8,7 +8,7 @@ import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { openScene } from '../../../libs/scenaria/revisions/index.ts';
 import { seedRedesignScene } from '../tools/trial-scene.ts';
 
-test('restart finishes the trial fixture after interruption between artwork commits', async () => {
+void test('restart finishes the trial fixture after interruption between artwork commits', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'scenaria-trial-recovery-'));
   const db = await openApiDatabase(join(directory, 'trial.sqlite'));
   try {

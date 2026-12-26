@@ -6,7 +6,7 @@ import {
   applyEdit, initializeScene, LockError, SceneConflict, type Edit, type EditCommand,
 } from '../../../libs/scenaria/scene/index.ts';
 
-test('round trips instance locks and pivot adjustments only for variants of that asset', () => {
+void test('round trips instance locks and pivot adjustments only for variants of that asset', () => {
   const document = scene();
   const left = document.hierarchy.elements.find(e => e.id === 'left')!;
   const pivot = { x: 8, y: 62 };
@@ -22,7 +22,7 @@ function command(target: string, edit: Edit, expectedRevision = 'v1'): EditComma
   return { commandId: 'c1', expectedRevision, target, edit };
 }
 
-test('initialization binds a validated tree to the current approval and unbuilt identity once', () => {
+void test('initialization binds a validated tree to the current approval and unbuilt identity once', () => {
   const document = scene();
   const init = { type: 'InitializeScene', commandId: 'build', approvalId: approval.approvalId,
     planRevision: 1, document } as const;
@@ -50,7 +50,7 @@ test('initialization binds a validated tree to the current approval and unbuilt 
   }
 });
 
-test('manual undo and redo preserve automatic artwork and reject overlapping edits', () => {
+void test('manual undo and redo preserve automatic artwork and reject overlapping edits', () => {
   const original = scene();
   const moved = applyEdit(original, command('frame', move), artist);
   assert.deepEqual(original, scene());
@@ -73,7 +73,7 @@ test('manual undo and redo preserve automatic artwork and reject overlapping edi
   assert.throws(() => applyEdit(changed.scene, command('left', move), artist), SceneConflict);
 });
 
-test('order is a sibling permutation, never an implicit reparent', () => {
+void test('order is a sibling permutation, never an implicit reparent', () => {
   const doc = scene(true);
   const order = { type: 'ReorderElement', siblings: ['right', 'left'] } as const;
   const reordered = applyEdit(doc, command('left', { ...order, siblings: [...order.siblings] }), artist);
@@ -83,7 +83,7 @@ test('order is a sibling permutation, never an implicit reparent', () => {
   }
 });
 
-test('ancestor override confirms exactly one manual command and retains each lock', () => {
+void test('ancestor override confirms exactly one manual command and retains each lock', () => {
   const doc = scene(true);
   const locked = applyEdit(doc, command('pair', { type: 'SetLock', lock: 'layout' }), artist).scene;
   const nudge = command('left-glow', move, 'v2');
@@ -108,7 +108,7 @@ test('ancestor override confirms exactly one manual command and retains each loc
   assert.throws(() => applyEdit(locked, command('pair', { type: 'SetLock', lock: null }, 'v2'), director));
 });
 
-test('artwork and layout locks distinguish tint and placement, including mixed adjustments', () => {
+void test('artwork and layout locks distinguish tint and placement, including mixed adjustments', () => {
   const doc = scene();
   const prop = doc.hierarchy.elements.find(e => e.id === 'left')!;
   const tint = { type: 'AdjustEffect', tint: '#336699' } as const;
@@ -125,7 +125,7 @@ test('artwork and layout locks distinguish tint and placement, including mixed a
   }
 });
 
-test('effect inverses touch only the edited fields on the same sprite', () => {
+void test('effect inverses touch only the edited fields on the same sprite', () => {
   const doc = scene();
   const adjusted = applyEdit(doc, command('right-shadow', { type: 'AdjustEffect', opacity: 0.1 }), artist);
   const colored = applyEdit(adjusted.scene, command('right-shadow', {
@@ -139,7 +139,7 @@ test('effect inverses touch only the edited fields on the same sprite', () => {
   assert.throws(() => applyEdit(doc, command('frame', { type: 'AdjustEffect', opacity: 0.5 }), artist));
   assert.throws(() => applyEdit(doc, command('left', { type: 'SelectVariant', variantId: 'right-1' }), artist));
 });
-test('single-axis resize undo preserves later changes on the other axis', () => {
+void test('single-axis resize undo preserves later changes on the other axis', () => {
   const stretched = applyEdit(scene(), command('left', { type: 'ResizeElement', scaleX: 2 }), artist);
   const taller = applyEdit(stretched.scene, command('left', { type: 'ResizeElement', scaleY: 3 }, 'v2'), director);
   const restored = applyEdit(taller.scene, { ...stretched.inverse, expectedRevision: 'v3', commandId: 'undo' },
@@ -150,7 +150,7 @@ test('single-axis resize undo preserves later changes on the other axis', () => 
   assert.throws(() => applyEdit(scene(), command('left', { type: 'ResizeElement' }), artist));
 });
 
-test('a selected variant cannot bypass a locked child or replace an existing variant record', () => {
+void test('a selected variant cannot bypass a locked child or replace an existing variant record', () => {
   const document = scene();
   const variant = { ...document.variants[0]!, id: 'other' };
   const select = command('left', { type: 'SelectVariant', variantId: variant.id, variant });
@@ -162,7 +162,7 @@ test('a selected variant cannot bypass a locked child or replace an existing var
   assert.throws(() => applyEdit(selected.scene, { ...select, expectedRevision: 'v3' }, artist), SceneConflict);
 });
 
-test('parent placement and visibility protect nested layout locks, including effect children', () => {
+void test('parent placement and visibility protect nested layout locks, including effect children', () => {
   const doc = scene(true);
   const shadow = doc.hierarchy.elements.find(e => e.id === 'left-shadow')!;
   const edits = [
@@ -188,7 +188,7 @@ test('parent placement and visibility protect nested layout locks, including eff
   }
 });
 
-test('order protects an unmoved middle sibling when others cross it, but allows unrelated permutations', () => {
+void test('order protects an unmoved middle sibling when others cross it, but allows unrelated permutations', () => {
   const doc = scene();
   doc.hierarchy.elements.find(e => e.id === 'frame')!.lock = 'layout';
   const reorder = (siblings: string[]) => applyEdit(doc, command('left', { type: 'ReorderElement', siblings }), director);
@@ -196,7 +196,7 @@ test('order protects an unmoved middle sibling when others cross it, but allows 
   assert.doesNotThrow(() => reorder(['right', 'left', 'frame', 'plate', 'reels']));
 });
 
-test('invalid or conflicting commands fail before proposing any lock override', () => {
+void test('invalid or conflicting commands fail before proposing any lock override', () => {
   const doc = scene();
   doc.hierarchy.elements.find(e => e.id === 'left')!.lock = 'all';
   const invalid = [
@@ -208,7 +208,7 @@ test('invalid or conflicting commands fail before proposing any lock override', 
   for (const edit of invalid) assert.throws(() => applyEdit(doc, edit, artist), SceneConflict);
 });
 
-test('missing, foreign and incomplete variant bindings are scene conflicts', () => {
+void test('missing, foreign and incomplete variant bindings are scene conflicts', () => {
   const doc = scene();
   const variant = { ...doc.variants[0]!, id: 'bad' };
   delete variant.effects;
@@ -217,7 +217,7 @@ test('missing, foreign and incomplete variant bindings are scene conflicts', () 
   }
 });
 
-test('guarded pivot undo and redo edit the original variant without selecting it again', () => {
+void test('guarded pivot undo and redo edit the original variant without selecting it again', () => {
   const doc = scene();
   const pivot = { x: 3, y: 8 };
   const adjust = command('left', { type: 'SetPivot', variantId: 'left-1', pivot });

@@ -12,6 +12,7 @@ import {
   selectLayerWorkflow,
 } from '../../../../libs/scenaria/provider/index.ts';
 import { endpoint } from '../../../../libs/scenaria/provider/tests/endpoint.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const size = { width: 576, height: 336 };
 const { width, height } = size;
@@ -99,7 +100,7 @@ function found(shape: Shape, over = opening(shape), options = {}) {
   return area.mask;
 }
 
-test('the mask follows an arched top and ornate corners within 2 px, flat or tinted', () => {
+void test('the mask follows an arched top and ornate corners within 2 px, flat or tinted', () => {
   for (const tint of [false, true]) {
     const mask = found(ornate, opening(ornate), { tint });
     assert.ok(edgeDistance(mask, ornate) <= 2);
@@ -108,13 +109,13 @@ test('the mask follows an arched top and ornate corners within 2 px, flat or tin
   }
 });
 
-test('the edge is soft by at most 2 px', () => {
+void test('the edge is soft by at most 2 px', () => {
   const mask = found(box(120, 80, 456, 260));
   const row = Array.from(mask.subarray(170 * width + 116, 170 * width + 125));
   assert.deepEqual(row, [0, 0, 0, 85, 170, 255, 255, 255, 255]);
 });
 
-test('holes are filled, and specks and thin leaks are removed', () => {
+void test('holes are filled, and specks and thin leaks are removed', () => {
   // A moon the paint missed, a thread of paint across the frame and a speck beyond it.
   const shape = either(without(ornate, disc(288, 170, 30)), box(40, 180, 130, 183), disc(30, 30, 3));
   const mask = found(shape, opening(ornate));
@@ -124,7 +125,7 @@ test('holes are filled, and specks and thin leaks are removed', () => {
   assert.ok(edgeDistance(mask, ornate) <= 2);
 });
 
-test('a patch that already had the key color belongs to the area it lies in', () => {
+void test('a patch that already had the key color belongs to the area it lies in', () => {
   const shape = box(120, 80, 456, 260);
   const over = paint(disc(434, 190, 22), [0, 255, 0], { over: opening(shape) });
   // A leaf on the rail beside it has the hue but not the painted color.
@@ -135,7 +136,7 @@ test('a patch that already had the key color belongs to the area it lies in', ()
   assert.ok(edgeDistance(mask, shape) <= 2);
 });
 
-test('gray stone never counts as paint, however dark the tint', () => {
+void test('gray stone never counts as paint, however dark the tint', () => {
   const shape = box(120, 80, 456, 260);
   const tint = [40, 110, 40], gray = [75, 75, 75];
   const rails = without(box(87, 47, 489, 293), shape);
@@ -147,7 +148,7 @@ test('gray stone never counts as paint, however dark the tint', () => {
   assert.ok(behind.mask && edgeDistance(behind.mask, shape) <= 2);
 });
 
-test('a key-colored patch the painting left alone is not a second area', () => {
+void test('a key-colored patch the painting left alone is not a second area', () => {
   const shape = box(120, 80, 456, 260);
   for (const patch of [box(486, 60, 566, 280), box(0, 0, 100, 336)]) {
     const over = paint(patch, [0, 255, 0], { over: opening(shape) });
@@ -156,7 +157,7 @@ test('a key-colored patch the painting left alone is not a second area', () => {
   }
 });
 
-test('a pointed ornament is kept to its tip', () => {
+void test('a pointed ornament is kept to its tip', () => {
   const spire = (rise: number, base: number): Shape => (x, y) =>
     y < 110 && y >= 110 - rise && Math.abs(x - 288) <= base / 2 * (1 - (110 - y) / rise);
   for (const [rise, base] of [[38, 32], [50, 14]] as const) {
@@ -165,7 +166,7 @@ test('a pointed ornament is kept to its tip', () => {
   }
 });
 
-test('leaks across a rail to paint outside are cut, however short', () => {
+void test('leaks across a rail to paint outside are cut, however short', () => {
   const shape = box(120, 80, 456, 260);
   for (const rail of [6, 40]) {
     const patch = box(456 + rail, 140, 500 + rail, 200);
@@ -177,7 +178,7 @@ test('leaks across a rail to paint outside are cut, however short', () => {
   }
 });
 
-test('a leak with a slightly wider foot is cut at any length', () => {
+void test('a leak with a slightly wider foot is cut at any length', () => {
   const shape = box(120, 80, 456, 260);
   for (const length of [12, 44, 120]) {
     const leak = either(box(456, 150, 457, 154), box(457, 150, 456 + length, 153));
@@ -186,13 +187,13 @@ test('a leak with a slightly wider foot is cut at any length', () => {
   }
 });
 
-test('a keystone stays out of the area when paint bleeds across its foot', () => {
+void test('a keystone stays out of the area when paint bleeds across its foot', () => {
   const shape = without(box(120, 80, 456, 260), box(276, 80, 300, 104));
   const area = findReelArea(...pair(opening(shape), either(shape, box(276, 80, 300, 82))), size, green);
   assert.ok(area.mask && edgeDistance(area.mask, shape) <= 2);
 });
 
-test('an unpainted hole is filled from 3 px inside the edge', () => {
+void test('an unpainted hole is filled from 3 px inside the edge', () => {
   const shape = box(120, 80, 456, 260);
   for (let gap = 3; gap <= 8; gap++) {
     const over = opening(shape);
@@ -215,15 +216,15 @@ const refused: [string, string, Shape][] = [
   ['a ragged cross', 'broken', either(box(110, 140, 466, 200), box(250, 40, 326, 300))],
 ];
 for (const [name, refusal, shape] of refused) {
-  test('refuses ' + name + ' in plain words', () => {
+  void test('refuses ' + name + ' in plain words', () => {
     const area = check(shape);
     assert.equal(area.refusal, refusal);
     assert.equal(area.mask, undefined);
-    assert.match(area.message!, /^This concept has no clear reel area inside a frame\. \S/);
+    assert.match(area.message, /^This concept has no clear reel area inside a frame\. \S/);
   });
 }
 
-test('each size limit holds on both sides', () => {
+void test('each size limit holds on both sides', () => {
   const answer = (w: number, h: number) =>
     check(box(288 - w / 2, 168 - h / 2, 288 + w / 2, 168 + h / 2)).refusal;
   assert.equal(reelAreaLimits.minWidth, 0.35);
@@ -238,7 +239,7 @@ test('each size limit holds on both sides', () => {
   assert.equal(moved(72), 'offCenter');
 });
 
-test('the shape and position limits hold on both sides', () => {
+void test('the shape and position limits hold on both sides', () => {
   const answer = (shape: Shape) => check(shape).refusal;
   const lowered = (dy: number) => answer(box(168, 93 + dy, 408, 243 + dy));
   assert.equal(lowered(57), undefined);
@@ -253,7 +254,7 @@ test('the shape and position limits hold on both sides', () => {
   assert.equal(beside(90, 80), 'split');
 });
 
-test('the color limits hold on both sides', () => {
+void test('the color limits hold on both sides', () => {
   const shape = box(120, 80, 456, 260);
   const answer = (color: number[], over = opening(shape)) => check(shape, over, color).refusal;
   assert.equal(answer([0, 255, 120]), undefined);
@@ -283,7 +284,7 @@ const answer = (picture: Color, painted: Color) => {
 };
 const wide = box(240, 180, 912, 540);
 
-test('refuses an area that was mostly not painted', () => {
+void test('refuses an area that was mostly not painted', () => {
   const picture: Color = (x, y) => wide(x, y) ? 20 : 120;
   const inside = box(245, 185, 907, 535);
   assert.equal(answer(picture, (x, y) => wide(x, y) && !inside(x, y) ? key : picture(x, y)), 'missing');
@@ -295,14 +296,14 @@ test('refuses an area that was mostly not painted', () => {
   assert.equal(answer(picture, picture), 'missing');
 });
 
-test('refuses a rectangle painted across an arch', () => {
+void test('refuses a rectangle painted across an arch', () => {
   const arch = either(wide, disc(576, 180, 252, 90));
   const picture: Color = (x, y) => arch(x, y) ? 20 : 120;
   assert.equal(answer(picture, (x, y) => wide(x, y) ? key : picture(x, y)), 'unframed');
   assert.equal(answer(picture, (x, y) => arch(x, y) ? key : picture(x, y)), 'mask');
 });
 
-test('accepts a frame with no bottom rail, and needs the other three', () => {
+void test('accepts a frame with no bottom rail, and needs the other three', () => {
   const sides = { left: box(216, 156, 240, 540), top: box(216, 156, 936, 180), right: box(912, 156, 936, 540) };
   const framedBy = (...rails: Shape[]) => {
     const picture: Color = (x, y) => either(...rails)(x, y) ? 200 : 60;
@@ -317,13 +318,13 @@ test('accepts a frame with no bottom rail, and needs the other three', () => {
   assert.equal(partly(610), 'unframed');
 });
 
-test('accepts a dark frame that is close to its surroundings', () => {
+void test('accepts a dark frame that is close to its surroundings', () => {
   const rails = box(216, 156, 936, 564);
   const picture: Color = (x, y) => wide(x, y) ? 12 : rails(x, y) ? 31 : 5;
   assert.equal(answer(picture, (x, y) => wide(x, y) ? key : picture(x, y)), 'mask');
 });
 
-test('refuses a frame that only the painting has, thick or thin, on a busy wall', () => {
+void test('refuses a frame that only the painting has, thick or thin, on a busy wall', () => {
   const screen = box(176, 196, 976, 476);
   for (const banded of [(x: number) => x, (_: number, y: number) => y]) {
     const wall: Color = (x, y) => Math.floor(banded(x, y) / 8) % 2 ? 120 : 90;
@@ -345,7 +346,7 @@ test('refuses a frame that only the painting has, thick or thin, on a busy wall'
   assert.equal(answer(plain, (x, y) => screen(x, y) ? key : thin(x, y) ? 255 : 90), 'unframed');
 });
 
-test('refuses an added frame that stands on the ground, with no bottom rail', () => {
+void test('refuses an added frame that stands on the ground, with no bottom rail', () => {
   const screen = box(176, 196, 976, 476);
   const wall: Color = (x, y) => Math.floor((Math.floor(x / 8) * 8 + y) / 8) % 2 ? 120 : 90;
   for (const rim of [8, 24, 48]) {
@@ -354,11 +355,11 @@ test('refuses an added frame that stands on the ground, with no bottom rail', ()
   }
 });
 
-test('accepts an opening just inside the reach of the rings', () => {
+void test('accepts an opening just inside the reach of the rings', () => {
   assert.equal(check(box(10, 10, 566, 326)).refusal, undefined);
 });
 
-test('asks for the key color the picture uses least', () => {
+void test('asks for the key color the picture uses least', () => {
   assert.equal(chooseKeyColor(scene).name, 'bright green');
   assert.equal(chooseKeyColor(paint(box(0, 0, 576, 200), [20, 230, 30])).name, 'bright magenta');
 });
@@ -368,9 +369,9 @@ async function loopback(t: Parameters<typeof endpoint>[0], painted: Buffer) {
   return endpoint(t, png, checkpoint);
 }
 const framed = opening(ornate);
-const resolve = async () => ({ source: framed });
+const resolve = () => promiseOf(() => ({ source: framed }));
 
-test('the workflow paints with Kontext on core nodes and returns the mask with its evidence', async t => {
+void test('the workflow paints with Kontext on core nodes and returns the mask with its evidence', async t => {
   const { origin, submitted, uploads } = await loopback(t, paint(ornate, [0, 255, 0], { over: framed }));
   const provider = createComfyProvider(origin, { resolve, localConceptLayers: true });
   assert.equal(await provider.probe(workflow), 'ready');
@@ -401,7 +402,7 @@ test('the workflow paints with Kontext on core nodes and returns the mask with i
   assert.ok(sent.equals(framed));
 });
 
-test('a painting without a reel area is refused and keeps what it judged', async t => {
+void test('a painting without a reel area is refused and keeps what it judged', async t => {
   const painted = paint(box(20, 80, 300, 260), [0, 255, 0], { over: framed });
   const { origin } = await loopback(t, painted);
   const provider = createComfyProvider(origin, { resolve, localConceptLayers: true });
@@ -415,11 +416,11 @@ test('a painting without a reel area is refused and keeps what it judged', async
   });
 });
 
-test('without its own grant the workflow behaves as one that does not exist', async t => {
+void test('without its own grant the workflow behaves as one that does not exist', async t => {
   const { origin, requests } = await loopback(t, paint(ornate, [0, 255, 0], { over: framed }));
   assert.deepEqual(selectLayerWorkflow('reelArea'), workflow);
   let resolved = 0;
-  const counted = async () => { resolved++; return { source: framed }; };
+  const counted = () => { return promiseOf(() => { resolved++; return { source: framed }; }); };
   const refusal = async (provider: ReturnType<typeof createComfyProvider>, id = workflow) => {
     assert.equal(await provider.probe(id), 'unknown_workflow');
     const input = { requestId: 'reels', workflow: id, operation };
@@ -437,7 +438,7 @@ test('without its own grant the workflow behaves as one that does not exist', as
   assert.deepEqual(requests, []);
 });
 
-test('the grant does not open the redesign workflows', async t => {
+void test('the grant does not open the redesign workflows', async t => {
   const { origin, requests } = await loopback(t, paint(ornate, [0, 255, 0], { over: framed }));
   const provider = createComfyProvider(origin, { localConceptLayers: true });
   for (const id of ['flux-kontext', 'flux-control', 'flux-outline']) {
@@ -446,13 +447,13 @@ test('the grant does not open the redesign workflows', async t => {
   assert.deepEqual(requests, []);
 });
 
-test('only the local app worker grants it, not the packaged worker or a test harness', async t => {
+void test('only the local app worker grants it, not the packaged worker or a test harness', async t => {
   const { origin, requests } = await loopback(t, paint(ornate, [0, 255, 0], { over: framed }));
   const root = mkdtempDisposableSync(join(tmpdir(), 'reel-area-'));
   const db = openDatabase(join(root.path, 'db.sqlite'));
   t.after(() => { db.close(); root.remove(); });
   const probe = (options?: Parameters<typeof creativeWorker>[2]) =>
-    creativeWorker(db, root.path, options).provider(origin).probe!(workflow);
+    creativeWorker(db, root.path, options).provider(origin).probe(workflow);
   // The packaged server passes no options. The others are the test harnesses' grants.
   for (const options of [undefined, { localRedesign: true }, { localControl: true }, { localComparison: true }]) {
     assert.equal(await probe(options), 'unknown_workflow');
@@ -461,7 +462,7 @@ test('only the local app worker grants it, not the packaged worker or a test har
   assert.equal(await probe({ localMaterialRouting: true }), 'ready');
 });
 
-test('each missing model or node is reported', async t => {
+void test('each missing model or node is reported', async t => {
   const { origin, fake } = await loopback(t, paint(ornate, [0, 255, 0], { over: framed }));
   const provider = createComfyProvider(origin, { localConceptLayers: true });
   for (const [folder, file] of [['diffusion_models', unet], ['checkpoints', checkpoint]] as const) {

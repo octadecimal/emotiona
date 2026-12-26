@@ -68,7 +68,7 @@ function chunk(type: string, data: Buffer) {
   return bytes;
 }
 
-test('rejects rotated and mirrored originals, preserving identity-oriented bytes', async t => {
+void test('rejects rotated and mirrored originals, preserving identity-oriented bytes', async t => {
   const { store } = await fixture(t);
   for (const format of ['jpeg', 'webp', 'png'] as const) {
     for (const orientation of [1, 2, 6]) {
@@ -85,7 +85,7 @@ test('rejects rotated and mirrored originals, preserving identity-oriented bytes
   }
 });
 
-test('rejects APNG chunks even when the decoder sees a single still image', async t => {
+void test('rejects APNG chunks even when the decoder sees a single still image', async t => {
   const { store } = await fixture(t);
   const still = await png(4, 3);
   const offset = still.indexOf('IDAT');
@@ -119,14 +119,14 @@ async function files() {
   const result = [];
   for (const id of ['painting', variant.id, variant.maskId!, variant.effects!.shadow, variant.effects!.glow]) {
     const size = id === 'painting' ? variant.crop.source : variant.crop.output;
-    const bytes = await sharp(images.get(id)!, { raw: { ...size, channels: 4 } }).png().toBuffer();
+    const bytes = await sharp(images.get(id), { raw: { ...size, channels: 4 } }).png().toBuffer();
     result.push({ id, bytes });
   }
   result.push({ id: 'thumbnail', bytes: await png(5, 10) });
   return result;
 }
 
-test('only an uncropped original can name itself as source, never as input or auxiliary output', async t => {
+void test('only an uncropped original can name itself as source, never as input or auxiliary output', async t => {
   const { store, root } = await fixture(t);
   const a = original('a');
   const { crop } = a.variant;
@@ -148,7 +148,7 @@ test('only an uncropped original can name itself as source, never as input or au
   await store.publish('demo', a, files);
 });
 
-test('rejects cyclic derivatives across saved sources and references but allows shared files', async t => {
+void test('rejects cyclic derivatives across saved sources and references but allows shared files', async t => {
   const { store, db } = await fixture(t);
   const bytes = await png(4, 3);
   const file = (id: string) => ({ id, bytes });
@@ -171,7 +171,7 @@ test('rejects cyclic derivatives across saved sources and references but allows 
     [file('a'), file('b'), file('c')]);
 });
 
-test('an effect cannot also be the source, mask or generation reference of its own variant', async t => {
+void test('an effect cannot also be the source, mask or generation reference of its own variant', async t => {
   const { store } = await fixture(t);
   const bytes = await png(4, 3);
   const a = original('a');
@@ -188,7 +188,7 @@ test('an effect cannot also be the source, mask or generation reference of its o
   }
 });
 
-test('lineage follows stored and reused effects and masks without blocking legitimate sharing', async t => {
+void test('lineage follows stored and reused effects and masks without blocking legitimate sharing', async t => {
   const { store, db } = await fixture(t);
   const bytes = await png(4, 3);
   const file = (id: string) => ({ id, bytes });
@@ -217,7 +217,7 @@ test('lineage follows stored and reused effects and masks without blocking legit
   assert.deepEqual(db.read(tx => getArtwork(tx, 'demo', 'b')), shared);
 });
 
-test('legacy lineage remains readable but cannot be published again', async t => {
+void test('legacy lineage remains readable but cannot be published again', async t => {
   const { store, db } = await fixture(t);
   const a = original('a');
   const files = [{ id: 'a', bytes: await png(4, 3) }];
@@ -232,7 +232,7 @@ test('legacy lineage remains readable but cannot be published again', async t =>
   assert.throws(() => db.read(tx => getArtwork(tx, 'demo', 'a')), /references/);
 });
 
-test('moving the storage root preserves both variants, original bytes and generation records', async t => {
+void test('moving the storage root preserves both variants, original bytes and generation records', async t => {
   const first = await fixture(t);
   const original = await files();
   await first.store.publish('demo', record, original);
@@ -254,7 +254,7 @@ test('moving the storage root preserves both variants, original bytes and genera
   assert.deepEqual((await store.read('demo', 'left-2')).bytes, replacement);
 });
 
-test('project scope applies to reads and every link, including generation references', async t => {
+void test('project scope applies to reads and every link, including generation references', async t => {
   const { store, db } = await fixture(t);
   const all = await files();
   await store.publish('demo', record, all);
@@ -271,7 +271,7 @@ test('project scope applies to reads and every link, including generation refere
   }, [{ id: 'forged', bytes: await png(40, 80) }]), /Unknown artwork/);
 });
 
-test('only validated file keys reach the filesystem', async t => {
+void test('only validated file keys reach the filesystem', async t => {
   const { store, db } = await fixture(t);
   const all = await files();
   for (const path of ['../outside', '..\\outside', '/root', 'C:\\test']) {
@@ -284,7 +284,7 @@ test('only validated file keys reach the filesystem', async t => {
   await assert.rejects(store.read('demo', variant.id), /UUID/i);
 });
 
-test('rejects damaged streams, unsupported formats, excessive size and incorrect registration', async t => {
+void test('rejects damaged streams, unsupported formats, excessive size and incorrect registration', async t => {
   const { store, db } = await fixture(t);
   const all = await files();
   const valid = all.find(file => file.id === variant.id)!.bytes;
@@ -304,7 +304,7 @@ test('rejects damaged streams, unsupported formats, excessive size and incorrect
   }
 });
 
-test('a partial staged write is quarantined and a retry can use the same IDs', async t => {
+void test('a partial staged write is quarantined and a retry can use the same IDs', async t => {
   const { store, root } = await fixture(t);
   const all = await files();
   const write = fs.writeFile;
@@ -318,7 +318,7 @@ test('a partial staged write is quarantined and a retry can use the same IDs', a
   assert.deepEqual((await store.read('demo', 'painting')).bytes, all[0]!.bytes);
 });
 
-test('publication precedes the shared commit and rollback quarantines the whole batch', async t => {
+void test('publication precedes the shared commit and rollback quarantines the whole batch', async t => {
   const { store, db, root } = await fixture(t);
   await assert.rejects(store.publish('demo', record, await files(), tx => {
     assert.deepEqual(getArtwork(tx, 'demo', variant.id), record);
@@ -337,7 +337,7 @@ test('publication precedes the shared commit and rollback quarantines the whole 
   assert.equal((await fs.readdir(join(root, entries[0]!))).length, 6);
 });
 
-test('a failed quarantine preserves both errors and leaves the batch recoverable', async t => {
+void test('a failed quarantine preserves both errors and leaves the batch recoverable', async t => {
   const { store } = await fixture(t);
   const stale = new Error('Stale job');
   const denied = new Error('Quarantine unavailable');
@@ -356,7 +356,7 @@ test('a failed quarantine preserves both errors and leaves the batch recoverable
   assert.equal(await store.quarantineOrphans(), 1);
 });
 
-test('concurrent publications cannot overwrite the winner or leave mixed files', async t => {
+void test('concurrent publications cannot overwrite the winner or leave mixed files', async t => {
   const { store, db } = await fixture(t);
   const all = await files();
   const replacement = await png(40, 80);
@@ -369,7 +369,7 @@ test('concurrent publications cannot overwrite the winner or leave mixed files',
   assert.deepEqual((await store.read('demo', variant.id)).bytes, versions[winner]![1]!.bytes);
 });
 
-test('missing or damaged bytes are reported against their stable ID, never silently replaced', async t => {
+void test('missing or damaged bytes are reported against their stable ID, never silently replaced', async t => {
   const { store, db, root } = await fixture(t);
   await store.publish('demo', record, await files());
   const row = db.read(tx => tx.get('SELECT batch, slot FROM artwork_files WHERE id = ?', variant.id))!;
@@ -380,7 +380,7 @@ test('missing or damaged bytes are reported against their stable ID, never silen
   await assert.rejects(store.read('demo', variant.id), /Missing artwork.*left-1/);
 });
 
-test('offline recovery quarantines interrupted batches and preserves committed history', async t => {
+void test('offline recovery quarantines interrupted batches and preserves committed history', async t => {
   const { store, root } = await fixture(t);
   await store.publish('demo', record, await files());
   for (const name of ['stage-' + crypto.randomUUID(), crypto.randomUUID(), 'unrelated']) {
@@ -392,7 +392,7 @@ test('offline recovery quarantines interrupted batches and preserves committed h
   assert.equal((await store.read('demo', 'painting')).width, 320);
 });
 
-test('a redirected batch cannot escape the storage root', async t => {
+void test('a redirected batch cannot escape the storage root', async t => {
   const { store, db, root } = await fixture(t);
   await store.publish('demo', record, await files());
   const row = db.read(tx => tx.get('SELECT batch FROM artwork_files WHERE id = ?', variant.id))!;

@@ -8,6 +8,7 @@ import { prepareUploadedLayer } from './upload.ts';
 import { lightingGuide } from '../lighting-plate.ts';
 import { clearInterior } from '../plate-opening.ts';
 import { selectLayerWorkflow } from '../workflows.ts';
+import { promiseOf } from '../../testing/async.ts';
 
 const dimensions = { width: 1152, height: 672 };
 const { width, height } = dimensions;
@@ -82,14 +83,14 @@ function measure(data: Uint8Array) {
     horizontal: contrast(300, 100, 0, 1, 4 * width), vertical: contrast(580, 310, 0, 1, 4 * 8) };
 }
 
-test('short edges cannot streak into overlapping frame and corner removals on either axis', async () => {
+void test('short edges cannot streak into overlapping frame and corner removals on either axis', async () => {
   const { source, sample } = landscape();
   const proof = process.env.SCENARIA_PLATE_PROOF;
   async function run() {
     const workflow = selectLayerWorkflow('reconstruct');
     const job = await prepareUploadedLayer({ requestId: 'corners', seed: 37, workflow,
       operation: { kind: 'inpaint', sourceId: 'source', dimensions, regions, prompt: 'Open landscape' } },
-    'test', async () => ({ source, opening }), new AbortController().signal);
+    'test', () => promiseOf(() => ({ source, opening })), new AbortController().signal);
     const guide = await sharp(job.upload.bytes).raw().toBuffer();
     assert.equal(guide[at(500, 403) + 3], 255, 'leave the horizon out of the sampling mask');
     assert.equal(guide[at(500, 152) + 3], 0, 'keep the inner rim masked');
@@ -145,7 +146,7 @@ function shoreline(source: Uint8Array) {
   }
 }
 
-test('a horizon and a distant shoreline can both cross the approved opening', () => {
+void test('a horizon and a distant shoreline can both cross the approved opening', () => {
   const { source } = landscape();
   shoreline(source);
   const keep = clearInterior(source, dimensions, regions, opening);
@@ -157,7 +158,7 @@ test('a horizon and a distant shoreline can both cross the approved opening', ()
   assert.equal(clearInterior(source, dimensions, regions, opening), undefined);
 });
 
-test('an isolated leaf tip is masked without discarding the clear shoreline or horizon', async () => {
+void test('an isolated leaf tip is masked without discarding the clear shoreline or horizon', async () => {
   const { source } = landscape();
   // The original inset ends at x=852. A leaf grazes its first six rows.
   for (let y = 178; y < 201; y++) {
@@ -168,7 +169,7 @@ test('an isolated leaf tip is masked without discarding the clear shoreline or h
   shoreline(source);
   const job = await prepareUploadedLayer({ requestId: 'coast', seed: 37, workflow: selectLayerWorkflow('reconstruct'),
     operation: { kind: 'inpaint', sourceId: 'source', dimensions, regions, prompt: 'Open landscape' } },
-  'test', async () => ({ source, opening }), new AbortController().signal);
+  'test', () => promiseOf(() => ({ source, opening })), new AbortController().signal);
   const guide = await sharp(job.upload.bytes).raw().toBuffer();
   const { result, provenance } = await job.finish(new Uint8Array(source.length).fill(255));
   const settings = provenance.settings;
@@ -193,7 +194,7 @@ test('an isolated leaf tip is masked without discarding the clear shoreline or h
   assert.equal(clearInterior(source, dimensions, regions, opening), undefined);
 });
 
-test('opposite edge details leave one clean core without admitting rails or painted symbols', async () => {
+void test('opposite edge details leave one clean core without admitting rails or painted symbols', async () => {
   const { source } = landscape();
   const paint = (x: number, y: number, endX: number, endY: number) => {
     for (let row = y; row < endY; row++) {
@@ -210,7 +211,7 @@ test('opposite edge details leave one clean core without admitting rails or pain
   shoreline(source);
   const job = await prepareUploadedLayer({ requestId: 'both-edges', seed: 37, workflow: selectLayerWorkflow('reconstruct'),
     operation: { kind: 'inpaint', sourceId: 'source', dimensions, regions, prompt: 'Open landscape' } },
-  'test', async () => ({ source, opening }), new AbortController().signal);
+  'test', () => promiseOf(() => ({ source, opening })), new AbortController().signal);
   const guide = await sharp(job.upload.bytes).raw().toBuffer();
   const { result } = await job.finish(new Uint8Array(source.length).fill(255));
   for (const [x, y] of [[851, 197], [332, 410], [315, 438]] as const) assert.equal(guide[at(x, y) + 3], 0);
@@ -238,7 +239,7 @@ test('opposite edge details leave one clean core without admitting rails or pain
   }
 });
 
-test('a twelve-pixel donor keeps horizontal trim across a full-height gap', () => {
+void test('a twelve-pixel donor keeps horizontal trim across a full-height gap', () => {
   const size = { width: 320, height: 192 };
   const boxes = [
     { x: 40, y: 0, width: 160, height: 192 },
@@ -255,7 +256,7 @@ test('a twelve-pixel donor keeps horizontal trim across a full-height gap', () =
   for (const y of [82, 87]) assert.equal(guide[index(120, y)]! - guide[index(120, y + 1)]!, 100);
 });
 
-test('a short strip beside part of an open gap cannot enable unrelated streaks', () => {
+void test('a short strip beside part of an open gap cannot enable unrelated streaks', () => {
   const size = { width: 320, height: 192 };
   const boxes = [
     { x: 40, y: 0, width: 160, height: 192 },
@@ -272,7 +273,7 @@ test('a short strip beside part of an open gap cannot enable unrelated streaks',
   assert.ok(Math.abs(guide[index(120, 42)]! - guide[index(120, 43)]!) < 4);
 });
 
-test('the opening guard excludes props and falls back on painted symbols or intrusive rails', async () => {
+void test('the opening guard excludes props and falls back on painted symbols or intrusive rails', async () => {
   const size = { width: 320, height: 192 };
   const frame = { x: 40, y: 10, width: 240, height: 172 };
   const prop = { x: 0, y: 80, width: 120, height: 112 };
@@ -290,7 +291,7 @@ test('the opening guard excludes props and falls back on painted symbols or intr
     }
     const operation = { kind: 'inpaint', sourceId: 'source', dimensions: size, regions: [frame, prop], prompt: 'Empty' };
     const job = await prepareUploadedLayer({ requestId: kind, seed: 1, workflow: selectLayerWorkflow('reconstruct'), operation },
-      'test', async () => ({ source: pixels, opening: gap }), new AbortController().signal);
+      'test', () => promiseOf(() => ({ source: pixels, opening: gap })), new AbortController().signal);
     const guide = await sharp(job.upload.bytes).raw().toBuffer();
     assert.equal(guide[index(110, 100) + 3], 0);
     assert.equal(guide[index(164, 92) + 3], kind === 'clear' ? 255 : 0, kind);
@@ -307,7 +308,7 @@ test('the opening guard excludes props and falls back on painted symbols or intr
   }
 });
 
-test('an open union keeps supported trim, rejects a short lookalike and ignores the hidden colors', () => {
+void test('an open union keeps supported trim, rejects a short lookalike and ignores the hidden colors', () => {
   const size = { width: 320, height: 192 };
   const boxes = [
     { x: 48, y: 24, width: 224, height: 144 },

@@ -5,6 +5,7 @@ import { JobPayload, OperationResult, type Dimensions, type ImageOperations } fr
 import type { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { prepareLayer } from '../../../libs/scenaria/provider/layers.ts';
 import { projectJobs, runningClaim } from '../../../libs/scenaria/queue/index.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 export const themes = [
   { prompt: 'Copper lanterns in a tidal courtyard', plate: [23, 55, 77], prop: [223, 103, 47] },
@@ -76,7 +77,7 @@ export function journeyProvider(db: ReturnType<typeof openDatabase>, resolve: Jo
   const calls: { project: string; operation: string; workflow: string }[] = [];
   let holdBuild: Promise<void> | undefined;
   const provider: ImageOperations = {
-    async available() { return online; },
+    available() { return promiseOf(() => { return online; }); },
     async run(input, signal) {
       const job = db.read(tx => runningClaim(tx, input.requestId));
       if (!job) throw new Error('Expected a running fixture claim');

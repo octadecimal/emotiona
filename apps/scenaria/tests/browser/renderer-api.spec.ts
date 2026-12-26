@@ -30,7 +30,7 @@ test('a canvas admits one initialization even when calls overlap or the renderer
     }
     // A lost context can hang Pixi's shader loop. Fail safely if reuse reaches WebGL.
     canvas.getContext = () => { throw new Error('Reached the destroyed WebGL context'); };
-    const reuse = await create(canvas).then(r => r.destroy(), error => error.message);
+    const reuse = await create(canvas).then(r => r.destroy(), (error: unknown) => error instanceof Error ? error.message : String(error));
     const fresh = await create(document.createElement('canvas'));
     const view = SceneRenderer.sceneView(doc, 'reels');
     try {

@@ -165,7 +165,7 @@ test('carousel advances every 5.2 seconds, wraps and replays each scene without 
   await page.clock.runFor(1);
   await expectSlide(page, 0);
   await expect(page.locator('.car-caption')).toHaveAttribute('aria-live', 'off');
-  expect(await first!.evaluate(scene => scene.isConnected)).toBe(false);
+  expect(await first.evaluate(scene => scene.isConnected)).toBe(false);
   await page.clock.runFor(cycle);
   await expectSlide(page, 1);
 });

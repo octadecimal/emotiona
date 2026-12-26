@@ -1,3 +1,4 @@
+import { Session } from '../../studio/home/http.ts';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { corner, cutoutSteps, strip } from '../../studio/tours/cutout-steps.ts';
@@ -34,7 +35,7 @@ async function home(page: Page, { width = 1440, height = 900, reduced = false, g
   await page.setViewportSize({ width, height });
   if (generationDisabled) await page.route('**/session', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), generationDisabled } });
+    await route.fulfill({ response, json: { ...Session.parse(await response.json()), generationDisabled } });
   });
   await page.goto(url);
   await page.getByLabel('Username').fill('artist');
@@ -50,12 +51,12 @@ async function start(page: Page) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.evaluate(() => {
     const clicks: string[][] = [];
-    Object.assign(window, { clicks });
+    window.scenariaTestClicks = clicks;
     addEventListener('click', ({ isTrusted, target }) => {
       const control = !isTrusted && target instanceof Element && target.closest('.tour-stage button');
       if (!control) return;
-      const step = document.querySelector('.tour-count')!.textContent!.match(/(\d+) of/)![1]!;
-      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent!]);
+      const step = document.querySelector('.tour-count')!.textContent.match(/(\d+) of/)![1]!;
+      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent]);
     }, true);
   });
   const kept = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
@@ -72,7 +73,7 @@ async function start(page: Page) {
     expect(requests.filter(request => !/^GET \/(assets\/|session$)/.test(request))).toEqual([]);
     expect(await kept()).toBe(before);
     await expect(page.locator('[data-first-sample]')).toHaveCount(rebuilt ? 0 : 1);
-    return page.evaluate(() => (window as unknown as { clicks: string[][] }).clicks);
+    return page.evaluate(() => window.scenariaTestClicks);
   };
 }
 const at = (page: Page, number: number) => expect(card(page)).toContainText(number + ' of ' + last);
@@ -182,11 +183,11 @@ test('at normal motion the tour plays to the end by itself, and the edge is clea
   // Every length of both strokes, because a slow machine misses most of them between two looks.
   await page.evaluate(() => {
     const lengths: Record<string, Set<number>> = {};
-    Object.assign(window, { lengths });
+    window.scenariaTestLengths = lengths;
     new MutationObserver(changes => {
-      for (const { target } of changes) if ((target as Element).matches('.live-marks polyline')) {
-        const mode = (target as Element).getAttribute('stroke') === '#4cf7ca' ? 'keep' : 'remove';
-        (lengths[mode] ??= new Set()).add((target as Element).getAttribute('points')!.split(' ').length);
+      for (const { target } of changes) if (target instanceof Element && target.matches('.live-marks polyline')) {
+        const mode = target.getAttribute('stroke') === '#4cf7ca' ? 'keep' : 'remove';
+        (lengths[mode] ??= new Set()).add(target.getAttribute('points')!.split(' ').length);
       }
     }).observe(document, { subtree: true, attributeFilter: ['points'] });
   });
@@ -208,7 +209,7 @@ test('at normal motion the tour plays to the end by itself, and the edge is clea
     expect(Math.abs(y + height / 2 - 450)).toBeLessThan(1);
   }).toPass({ timeout: 5000 });
   // The strokes grew as the cursor moved.
-  const lengths = await page.evaluate(() => Object.entries((window as unknown as { lengths: Record<string, Set<number>> }).lengths)
+  const lengths = await page.evaluate(() => Object.entries(window.scenariaTestLengths)
     .map(([mode, { size }]) => [mode, size] as const));
   expect(lengths.map(([mode]) => mode)).toEqual(['remove', 'keep']);
   for (const [, count] of lengths) expect(count).toBeGreaterThan(20);
@@ -228,7 +229,7 @@ test('at normal motion the tour plays to the end by itself, and the edge is clea
 
 /** A place in the source picture, on the page now. */
 const place = (page: Page, x: number, y: number) => overlay(page).evaluate((node, [x, y]) => {
-  const point = new DOMPoint(x, y).matrixTransform((node.querySelector('g') as SVGGElement).getScreenCTM()!);
+  const point = new DOMPoint(x, y).matrixTransform(node.querySelector('g')!.getScreenCTM()!);
   return [point.x, point.y] as const;
 }, [x, y]);
 async function draw(page: Page, path: readonly { x: number; y: number }[]) {

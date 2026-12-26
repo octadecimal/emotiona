@@ -185,8 +185,8 @@ const cases = {
     checks: { other_projects: 'emotiona-consumer' }, rust: true,
   },
   'the shared lint rule': {
-    changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', 'mechanaria', ...studio, 'other_projects'],
-    checks: { site: 'site', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
+    changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', 'mechanaria', ...scenaria, ...studio, 'other_projects'],
+    checks: { site: 'site', scenaria: 'scenaria', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
@@ -308,7 +308,11 @@ const cases = {
   'a push of Studio tests': {
     event: 'push', changes: { 'apps/emotiona/studio/src/new.test.ts': 'test\n' }, version: 'uncounted', runs: ['workspace', 'browser_api', 'browser'],
   },
-  // Only a change to Scenaria ships it. The first two run its checks for another reason.
+  'a push of a new Mechanaria library with a package of its own': {
+    event: 'push', changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend', 'only-this-library-uses-it'),
+    reshapes: true, version: 'uncounted', runs: mechanaria, checks: { mechanaria: 'mechanaria-made-by-a-test-frontend' }, ships: false,
+  },
+  // An unassigned lockfile change runs every check without shipping Scenaria.
   'a push of a new Mechanaria library': {
     event: 'push', changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend'), reshapes: true, version: 'uncounted',
     runs: everything.filter((job) => job !== 'release'), rust: true, ships: false,
