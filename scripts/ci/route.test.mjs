@@ -64,6 +64,7 @@ const workspace = {
   'mechanaria-tools': { root: 'libs/mechanaria/tools', tags: ['product:mechanaria'], dependents: [] },
   'scenaria-libs': { root: 'libs/scenaria', tags: ['product:scenaria'], dependents: ['scenaria'] },
   scenaria: { root: 'apps/scenaria', tags: ['product:scenaria'], dependents: [] },
+  'shared-scene': { root: 'libs/shared/scene', tags: ['product:shared'], dependents: ['scenaria-libs', 'scenaria', 'mechanaria-tools'] },
   site: { root: 'apps/site', tags: ['product:site'], dependents: [], inputs: ['pnpm-lock.yaml'] },
 };
 const fakeNx = {
@@ -285,6 +286,8 @@ test('only a push that changes Scenaria beyond its documents ships it', async (t
   const [ships, checks, nothing] = [[true, true, true], [true, false, false], [false, false, false]];
   assert.deepEqual(await push({ 'apps/scenaria/api/http.ts': 'two\n' }), ships);
   assert.deepEqual(await push({ 'libs/scenaria/scene/index.ts': 'two\n' }), ships);
+  assert.deepEqual(await push({ 'libs/shared/scene/src/drawing.ts': 'two\n' }), ships);
+  assert.deepEqual(await push({ 'libs/shared/scene/README.md': '# Scene\n' }), nothing);
   assert.deepEqual(await push({ 'apps/scenaria/api/http.ts': 'three\n', 'scripts/ci/a.mjs': 'a\n' }), ships, 'with a CI edit');
   assert.deepEqual(await push(() => git('mv', 'libs/scenaria/scene/index.ts', 'elsewhere.ts')), ships, 'a file that leaves Scenaria');
   for (const path of ['scripts/ci/b.mjs', '.github/workflows/ci.yml', 'package.json', 'pnpm-workspace.yaml', 'new-area/file.txt']) {

@@ -7,7 +7,7 @@ Mechanaria is the slot game engine. Its design is in the [engine plan](../../doc
 | Folder | Holds | May import |
 | --- | --- | --- |
 | `engine/core` | The contract, the game document, the runtime, and each system's contract and stand-in | No other library |
-| `engine/<side>` | The systems of one side | The core |
+| `engine/<side>` | The systems of one side | The core, and `product:shared` libraries |
 | `modules/<name>/<side>` | One module | The core, and `product:shared` libraries |
 | `groups/<name>/<side>` | One library group, as data | The core and modules |
 | `games/<name>` | One game, as data | The core |

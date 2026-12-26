@@ -1,0 +1,203 @@
+import { Container, Graphics, Sprite, Texture } from "pixi.js";
+import { describe, expect, it } from "vitest";
+import { readScene } from "../../scene/index.ts";
+import { buildScene } from "./build-scene.ts";
+
+const place = (x: number, y: number, more: object = {}) => ({
+  position: { x, y },
+  scaleX: 1,
+  scaleY: 1,
+  rotation: 0,
+  visible: true,
+  opacity: 1,
+  ...more,
+});
+
+const variant = (id: string, width: number, height: number, more = {}) => ({
+  id,
+  assetId: id,
+  sourceId: `${id}-source`,
+  crop: {
+    source: { width, height },
+    region: { x: 0, y: 0, width, height },
+    output: { width, height },
+  },
+  pivot: { x: 0, y: 0 },
+  ...more,
+});
+
+function sampleDocument(maskId?: string) {
+  return {
+    projectId: "game",
+    sceneId: "table",
+    state: "built",
+    schemaVersion: 1,
+    revisionId: "r1",
+    hierarchy: {
+      roots: ["hud", "frame", "reels", "back"],
+      elements: [
+        { id: "hud", name: "hud", kind: "group", children: ["button"] },
+        {
+          id: "button",
+          name: "button",
+          kind: "prop",
+          assetId: "button",
+          variantId: "button-1",
+          children: ["button-art", "button-glow", "button-shadow"],
+        },
+        { id: "button-art", name: "artwork", kind: "artwork" },
+        { id: "button-glow", name: "glow", kind: "glow", tint: "#ff0000" },
+        {
+          id: "button-shadow",
+          name: "shadow",
+          kind: "shadow",
+          tint: "#000000",
+        },
+        {
+          id: "frame",
+          name: "frame",
+          kind: "frame",
+          assetId: "frame",
+          variantId: "frame-1",
+        },
+        { id: "reels", name: "cells", kind: "reels" },
+        {
+          id: "back",
+          name: "back",
+          kind: "background",
+          assetId: "back",
+          variantId: "back-1",
+        },
+      ],
+    },
+    layouts: {
+      landscape: {
+        size: { width: 400, height: 200 },
+        safeArea: { x: 20, y: 10, width: 360, height: 180 },
+        placements: {
+          hud: place(10, 20),
+          button: place(5, 5),
+          "button-art": place(0, 0),
+          "button-glow": place(0, 0),
+          "button-shadow": place(0, 2, { visible: false }),
+          frame: place(0, 0),
+          reels: place(0, 0),
+          back: place(-20, -10),
+        },
+      },
+    },
+    grid: {
+      opening: { x: 50, y: 20, width: 90, height: 60 },
+      columns: 3,
+      rows: 2,
+      symbols: ["sun", "moon", "star", "sun", "moon", "star"],
+      ...(maskId !== undefined && { maskId }),
+    },
+    variants: [
+      {
+        ...variant("button-1", 40, 40, {
+          assetId: "button",
+          effects: { glow: "button-g", shadow: "button-s" },
+        }),
+      },
+      variant("frame-1", 360, 180, { assetId: "frame" }),
+      variant("back-1", 400, 200, { assetId: "back" }),
+    ],
+  };
+}
+
+function makeTextures(ids: readonly string[]) {
+  return new Map(ids.map((id) => [id, new Texture({ label: id })]));
+}
+
+describe("buildScene", () => {
+  it("draws visible images and reels in the exact painter order of scene.sprites", () => {
+    const scene = readScene(sampleDocument());
+    const textures = makeTextures([
+      "back-1",
+      "frame-1",
+      "button-1",
+      "button-g",
+      "button-s",
+    ]);
+    const built = buildScene(scene, textures, () => {});
+    const elementByContainer = new Map(
+      [...built.elements].map(([id, drawn]) => [drawn.container, id]),
+    );
+
+    const drawnOrder: string[] = [];
+    const walk = (node: Container, owner?: string) => {
+      if (!node.visible) return;
+      const id = elementByContainer.get(node) ?? owner;
+      if (node instanceof Sprite) {
+        drawnOrder.push(`${id}:${node.texture.label}`);
+        return;
+      }
+      if (id === "reels" && node === built.elements.get("reels")?.container) {
+        drawnOrder.push("reels");
+        return;
+      }
+      for (const child of node.children) {
+        if (child instanceof Container) walk(child, id);
+      }
+    };
+    walk(built.container);
+
+    // Collapse consecutive reel cell sprites from `drawScene` into the single reels layer.
+    const expectedOrder: string[] = [];
+    for (const sprite of scene.sprites) {
+      if (sprite.kind === "reels") {
+        if (expectedOrder.at(-1) !== "reels") expectedOrder.push("reels");
+      } else {
+        expectedOrder.push(`${sprite.elementId}:${sprite.imageId}`);
+      }
+    }
+
+    expect(drawnOrder).toEqual(expectedOrder);
+    expect(drawnOrder).toEqual([
+      "back:back-1",
+      "reels",
+      "frame:frame-1",
+      "button-glow:button-g",
+      "button-art:button-1",
+    ]);
+  });
+
+  it("uses a Sprite mask when a reel coverage texture is given and a Graphics rectangle otherwise", () => {
+    const textures = makeTextures([
+      "back-1",
+      "frame-1",
+      "button-1",
+      "button-g",
+      "button-s",
+    ]);
+    const unmasked = buildScene(
+      readScene(sampleDocument()),
+      textures,
+      () => {},
+    );
+    const unmaskedReels = unmasked.elements.get("reels")?.container;
+    const unmaskedStrips = unmaskedReels?.children.find(
+      (child) => child instanceof Container && child.mask != null,
+    );
+    expect(unmaskedStrips?.mask).toBeInstanceOf(Graphics);
+
+    const maskTexture = new Texture({ label: "reel-mask" });
+    const shiftedDoc = sampleDocument("reel-mask");
+    shiftedDoc.layouts.landscape.placements.reels.position = { x: -160, y: 0 };
+    const maskedScene = readScene(shiftedDoc);
+    const masked = buildScene(maskedScene, textures, () => {}, maskTexture);
+    const maskedReels = masked.elements.get("reels")?.container;
+    const maskedStrips = maskedReels?.children.find(
+      (child) => child instanceof Container && child.mask != null,
+    );
+    expect(maskedStrips?.mask).toBeInstanceOf(Sprite);
+    if (maskedStrips?.mask instanceof Sprite) {
+      expect(maskedStrips.mask.texture).toBe(maskTexture);
+      // Placed with the clip's transform relative to the reels node (-safeArea), not
+      // clamped to scene bounds, so shifting the reels preserves the whole mask.
+      expect(maskedStrips.mask.position.x).toBe(-20);
+      expect(maskedStrips.mask.position.y).toBe(-10);
+    }
+  });
+});

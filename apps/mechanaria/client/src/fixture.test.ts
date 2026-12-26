@@ -1,4 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import pocketTable from "@slotbench/scene/fixtures/pocket-table.json" with { type: "json" };
 import {
   defineGroup,
   defineModule,
@@ -20,7 +22,9 @@ const game = new URL("games/pocket-lines/", libraries);
 const drafts = new URL("engine/core/schemas/samples/valid/", libraries);
 const json = (url: URL) => JSON.parse(readFileSync(url, "utf8")) as unknown;
 
-const scene = readScene(json(new URL("scene/pocket-table.json", game)));
+const scene = readScene(pocketTable);
+const sharedFixture = (name: string) =>
+  fileURLToPath(import.meta.resolve(`@slotbench/scene/fixtures/${name}`));
 const { images } = assetManifestSchema.parse(
   json(new URL("assets/manifest.json", game)),
 );
@@ -32,6 +36,8 @@ it("has a file of the right size for each image of the scene, and no other", () 
   for (const { id, width, height } of shown) {
     const file = images[id]?.levels[0]?.file ?? `no file for ${id}`;
     const png = readFileSync(new URL(`assets/${file}`, game));
+    // Keep the game's image assets identical to the shared scene fixture's copy.
+    expect(png.equals(readFileSync(sharedFixture(file)))).toBe(true);
     // A PNG file has its width and height at bytes 16 and 20.
     expect([id, png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([
       id,

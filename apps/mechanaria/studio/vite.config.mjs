@@ -1,5 +1,5 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defaultClientConditions, defineConfig } from "vite";
 import { gameFile } from "./server/index.ts";
 import { copies, file, ports, repository, served } from "./server/settings.ts";
 
@@ -12,6 +12,9 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative, so that the page also works behind another address.
     base: "./",
+    resolve: {
+      conditions: ["@slotbench/source", ...defaultClientConditions],
+    },
     // The two can run at the same time, and a start may clear this folder.
     cacheDir: `node_modules/.vite/${mode}`,
     plugins: [
