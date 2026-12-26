@@ -108,7 +108,9 @@
       .studio-shell-kid,
       .studio-shell-strip-pill,
       .studio-shell-bnav-btn,
-      .studio-shell-avatar
+      .studio-shell-avatar,
+      .studio-ask,
+      .studio-chat-esc
     )
   ) {
   min-height: 32px;
@@ -208,7 +210,9 @@
       .studio-shell-kid,
       .studio-shell-strip-pill,
       .studio-shell-bnav-btn,
-      .studio-shell-avatar
+      .studio-shell-avatar,
+      .studio-ask,
+      .studio-chat-esc
     )
   ) {
   &:hover:not(

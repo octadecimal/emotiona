@@ -1,0 +1,58 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/orchestrations/drawn/do/0/to"
+  },
+  "why": "The game has no scene `harbor`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "fields": {
+        "chosen": {
+          "type": "element",
+          "start": {
+            "scene": "table",
+            "element": "door"
+          }
+        }
+      },
+      "orchestrations": {
+        "drawn": {
+          "title": "Probe",
+          "on": {
+            "round": "drawn"
+          },
+          "do": [
+            {
+              "block": "set",
+              "field": "chosen",
+              "to": {
+                "value": {
+                  "scene": "harbor",
+                  "element": "boat"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

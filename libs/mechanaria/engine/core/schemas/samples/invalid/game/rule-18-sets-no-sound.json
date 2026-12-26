@@ -1,0 +1,52 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/orchestrations/drawn/do/0/to"
+  },
+  "why": "The bank has no `waves`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "fields": {
+        "chosen": {
+          "type": "sound",
+          "start": "chime"
+        }
+      },
+      "orchestrations": {
+        "drawn": {
+          "title": "Probe",
+          "on": {
+            "round": "drawn"
+          },
+          "do": [
+            {
+              "block": "set",
+              "field": "chosen",
+              "to": {
+                "value": "waves"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "backend": {}
+  }
+}

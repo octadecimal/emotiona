@@ -5,6 +5,7 @@
   "about": "Holds the balance. The same id moves money once.",
   "triggers": {
     "debit": {
+      "about": "Tries again until the wallet answers.",
       "with": {
         "id": {
           "type": "text"
@@ -55,7 +56,7 @@
       "with": {
         "outcome": {
           "type": "text",
-          "about": "One of done, refused and unknown."
+          "about": "One of done and refused."
         },
         "balance": {
           "type": "money",

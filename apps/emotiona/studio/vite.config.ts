@@ -15,8 +15,8 @@ const apiOrigin = process.env.EMOTIONA_API_ORIGIN ?? "http://127.0.0.1:8080";
 // the service, and the service then rejects the browser's Vite Origin on POST.
 const proxy = { "/api": { target: apiOrigin, changeOrigin: false } };
 
-// Serve the sign-in and offline verifier pages for /sign-in and /verify in dev
-// and preview, matching the Rust service.
+// Serve the public pages at their addresses in dev and preview, matching the
+// Rust service.
 function publicPages(): Plugin {
   const rewrite = (
     request: { url?: string | undefined },
@@ -27,6 +27,14 @@ function publicPages(): Plugin {
       request.url = request.url.replace(/^\/sign-in/u, "/sign-in.html");
     } else if (request.url && /^\/verify(?:\?|$)/u.test(request.url)) {
       request.url = request.url.replace(/^\/verify/u, "/verify.html");
+    } else if (
+      request.url &&
+      /^\/connect\/openrouter(?:\?|$)/u.test(request.url)
+    ) {
+      request.url = request.url.replace(
+        /^\/connect\/openrouter/u,
+        "/connect.html",
+      );
     }
     next();
   };
@@ -110,6 +118,8 @@ export default defineConfig({
   preview: { proxy },
   build: {
     manifest: true,
-    rollupOptions: { input: ["index.html", "sign-in.html", "verify.html"] },
+    rollupOptions: {
+      input: ["index.html", "sign-in.html", "verify.html", "connect.html"],
+    },
   },
 });

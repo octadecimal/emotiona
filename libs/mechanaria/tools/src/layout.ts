@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { libraryAt, tagsOf, type Library } from "./libraries.ts";
 import {
@@ -17,9 +17,24 @@ export interface GraphProject {
 
 type Json = Record<string, unknown>;
 
-// A file here would replace the shared settings for the folder.
+// A file like this would replace the shared settings for its folder.
 const settingFile =
-  /^(?:\.prettierrc|prettier\.config|\.editorconfig|\.eslintrc|eslint\.config|vitest\.(?:config|workspace))/;
+  /^(?:\.prettier(?:rc|ignore)|prettier\.config|\.editorconfig|\.eslintrc|eslint\.config|vitest\.(?:config|workspace)|tsconfig\.json$|package\.json$)/;
+
+/** The settings files in a library's folder and the folders below it. */
+function settingFiles(folder: string, below = ""): string[] {
+  return readdirSync(join(folder, below), { withFileTypes: true }).flatMap(
+    (entry) => {
+      const path = posix.join(below, entry.name);
+      if (entry.isDirectory()) {
+        return ["node_modules", "dist"].includes(entry.name)
+          ? []
+          : settingFiles(folder, path);
+      }
+      return settingFile.test(entry.name) ? [path] : [];
+    },
+  );
+}
 
 /** Every way in which the Mechanaria projects of a workspace break the layout. */
 export function layoutProblems(
@@ -75,6 +90,9 @@ function libraryProblems(
 
   const manifest = json("package.json");
   same("the package name", manifest["name"], library.name);
+  if (typeof manifest["version"] !== "string") {
+    problems.push("package.json has no version");
+  }
   same(
     "the prettier setting in package.json",
     manifest["prettier"],
@@ -110,9 +128,9 @@ function libraryProblems(
       problems.push(`${path} does not hold the shared settings`);
     }
   }
-  for (const file of readdirSync(folder)) {
-    if (settingFile.test(file) && !(file in files)) {
-      problems.push(`${file} replaces the shared settings`);
+  for (const path of settingFiles(folder)) {
+    if (path !== "package.json" && !(path in files)) {
+      problems.push(`${path} replaces the shared settings`);
     }
   }
 

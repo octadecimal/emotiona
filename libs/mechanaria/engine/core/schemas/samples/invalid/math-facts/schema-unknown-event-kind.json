@@ -1,0 +1,17 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "events/0"
+  },
+  "why": "The core carries only the seven kinds.",
+  "document": {
+    "identity": "07caecdd512b8b3d85885f188e57e33252b5d0df7afe79c3aa1c1d75a04b5129",
+    "symbols": ["cherry", "lemon"],
+    "grid": {
+      "reels": 5,
+      "rows": 3
+    },
+    "modes": ["base"],
+    "events": ["feature-entered"]
+  }
+}

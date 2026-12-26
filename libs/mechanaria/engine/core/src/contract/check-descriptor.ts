@@ -7,6 +7,7 @@ import {
   type SystemDescriptor,
 } from "./descriptor.ts";
 import { check, type Checked, type Problem } from "./problem.ts";
+import { fitsType, type Fields } from "./values.ts";
 
 /** Checks a module's descriptor by itself, without the systems it uses. */
 export function checkModuleDescriptor(
@@ -17,6 +18,9 @@ export function checkModuleDescriptor(
     ...settingProblems(descriptor),
     ...referenceProblems(descriptor),
     ...templateProblems(descriptor),
+    ...Object.entries(descriptor.fields).flatMap(([name, field]) =>
+      fieldProblems(name, field, `fields/${name}`),
+    ),
   ]);
 }
 
@@ -24,6 +28,25 @@ export function checkSystemDescriptor(
   json: unknown,
 ): Checked<SystemDescriptor> {
   return check(systemDescriptorSchema, json, finishProblems);
+}
+
+/** What is wrong with a field by itself, wherever it is declared. */
+export function fieldProblems(
+  name: string,
+  { type, start }: Fields[string],
+  at: string,
+): Problem[] {
+  const problems: Problem[] = [];
+  if (!fitsType(type, start)) {
+    const message = `This is not of the type ${type}.`;
+    problems.push({ rule: 2, at: `${at}/start`, message });
+  }
+  const [first = ""] = name.split(".");
+  if (first === "event" || first === "claimed") {
+    const message = `"${first}" already means something else in a path.`;
+    problems.push({ rule: 5, at, message });
+  }
+  return problems;
 }
 
 function finishProblems({ triggers, events }: Offer): Problem[] {

@@ -14,8 +14,8 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../../..").replaceAll(
 
 // The whole first load of Studio, uncompressed so the numbers don't depend on a
 // compressor. Raise them deliberately, in the pull request that needs it.
-const STUDIO_JS_BUDGET = 1_304_000;
-const STUDIO_CSS_BUDGET = 260_000;
+const STUDIO_JS_BUDGET = 1_308_000;
+const STUDIO_CSS_BUDGET = 261_000;
 
 // Stages, the tour player and the account pages load on demand. The account
 // buttons on Welcome are the exception.
@@ -128,6 +128,28 @@ describe("index.html first load", () => {
     );
     expect(total(".js")).toBeLessThanOrEqual(STUDIO_JS_BUDGET);
     expect(total(".css")).toBeLessThanOrEqual(STUDIO_CSS_BUDGET);
+  });
+});
+
+describe("connect.html production build isolation", () => {
+  it("bundles nothing of Studio but the brand and the styles", () => {
+    const { manifest, chunksByFile } = outputs;
+    expect(manifest["connect.html"]?.isEntry).toBe(true);
+    const chunks = [...staticClosure(manifest, "connect.html")].map((key) =>
+      chunksByFile.get(manifest[key]!.file)!,
+    );
+    const src = "apps/emotiona/studio/src/";
+    const ours = chunks
+      .flatMap(({ moduleIds }) => moduleIds.map(repoRelative))
+      .filter((id) => id.startsWith(src))
+      .map((id) => id.slice(src.length).split("?")[0]);
+    expect([...new Set(ours)].sort()).toEqual([
+      "brand.tsx",
+      "connect-main.tsx",
+      "emotiona.svg",
+      "styles.css",
+    ]);
+    expect(chunks.flatMap(({ dynamicImports }) => dynamicImports)).toEqual([]);
   });
 });
 

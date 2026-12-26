@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "identity": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The `mathHash` in the package's manifest."
+    },
+    "symbols": {
+      "minItems": 1,
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "grid": {
+      "type": "object",
+      "properties": {
+        "reels": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rows": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["reels", "rows"],
+      "additionalProperties": false
+    },
+    "modes": {
+      "minItems": 1,
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The mode ids, as in `base`."
+    },
+    "events": {
+      "minItems": 1,
+      "type": "array",
+      "items": { "$ref": "#/$defs/EventKind" },
+      "description": "The kinds of event that occur in the package's rounds."
+    }
+  },
+  "required": ["identity", "symbols", "grid", "modes", "events"],
+  "additionalProperties": false,
+  "title": "Math facts",
+  "$defs": {
+    "EventKind": {
+      "type": "string",
+      "enum": [
+        "round-started",
+        "spin-started",
+        "drawn",
+        "grid-revealed",
+        "win-rules-evaluated",
+        "award-applied",
+        "round-completed"
+      ]
+    }
+  }
+}
