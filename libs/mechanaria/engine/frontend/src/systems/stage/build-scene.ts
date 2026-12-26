@@ -92,8 +92,8 @@ export function buildScene(
           )
         : [];
     if (reels.length > 0) {
-      if (reelMask) {
-        const localMask = relative(node.world, identity);
+      if (reelMask && scene.reelClip) {
+        const localMask = relative(node.world, scene.reelClip.transform);
         const mask = new Sprite({ texture: reelMask });
         mask.setFromMatrix(
           new PixiMatrix(

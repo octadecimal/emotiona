@@ -183,12 +183,10 @@ describe("buildScene", () => {
     expect(unmaskedStrips?.mask).toBeInstanceOf(Graphics);
 
     const maskTexture = new Texture({ label: "reel-mask" });
-    const masked = buildScene(
-      readScene(sampleDocument("reel-mask")),
-      textures,
-      () => {},
-      maskTexture,
-    );
+    const shiftedDoc = sampleDocument("reel-mask");
+    shiftedDoc.layouts.landscape.placements.reels.position = { x: -160, y: 0 };
+    const maskedScene = readScene(shiftedDoc);
+    const masked = buildScene(maskedScene, textures, () => {}, maskTexture);
     const maskedReels = masked.elements.get("reels")?.container;
     const maskedStrips = maskedReels?.children.find(
       (child) => child instanceof Container && child.mask != null,
@@ -196,6 +194,10 @@ describe("buildScene", () => {
     expect(maskedStrips?.mask).toBeInstanceOf(Sprite);
     if (maskedStrips?.mask instanceof Sprite) {
       expect(maskedStrips.mask.texture).toBe(maskTexture);
+      // Placed with the clip's transform relative to the reels node (-safeArea), not
+      // clamped to scene bounds, so shifting the reels preserves the whole mask.
+      expect(maskedStrips.mask.position.x).toBe(-20);
+      expect(maskedStrips.mask.position.y).toBe(-10);
     }
   });
 });

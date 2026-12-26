@@ -63,5 +63,6 @@ publication directories. It returns the number moved and never deletes
 files. Never run it between staging and settlement. Moving a batch then
 could let a later insert commit references to missing files.
 
-Run `node --test tests/artwork.test.ts` for a disposable restore, rollback,
+In `apps/scenaria`, run `npm run build:scene` and
+`node --test tests/artwork.test.ts` for a disposable restore, rollback,
 isolation and corruption check.

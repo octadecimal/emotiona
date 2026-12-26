@@ -42,10 +42,19 @@ Object.assign(turned.layouts.landscape.placements["reel-area"], {
 });
 const maskedDoc = structuredClone(pocketTable);
 maskedDoc.layouts.landscape.placements["reel-frame"].visible = false;
-const masked = {
+const masked = readScene({
   ...maskedDoc,
   grid: { ...maskedDoc.grid, maskId: "reel-mask" },
+});
+const shiftedMaskedDoc = structuredClone(maskedDoc);
+shiftedMaskedDoc.layouts.landscape.placements["reel-area"].position = {
+  x: -500,
+  y: 0,
 };
+const shiftedMasked = readScene({
+  ...shiftedMaskedDoc,
+  grid: { ...shiftedMaskedDoc.grid, maskId: "reel-mask" },
+});
 
 async function makeReelMaskPng() {
   const { width, height } = pocketTable.layouts.landscape.size;
@@ -83,7 +92,9 @@ window.openStage = (canvas, change) =>
       second: scene,
       moved: readScene(moved),
       turned: readScene(turned),
-      masked: readScene(masked),
+      masked,
+      maskedCopy: masked,
+      shiftedMasked,
     },
     onStage: ["first", "second"],
     ...change,

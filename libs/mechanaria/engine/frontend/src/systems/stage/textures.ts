@@ -2,6 +2,7 @@ import { coveragePicture, type Clip } from "@slotbench/scene";
 import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
 import { BufferImageSource, ImageSource, Texture } from "pixi.js";
 import type { Scene, SceneElement, SceneImage } from "../../scene/index.ts";
+import { identity } from "../../scene/matrix.ts";
 
 /**
  * Decodes every image of the scenes, into a texture for each image id, plus a coverage
@@ -38,8 +39,10 @@ export async function loadTextures(scenes: readonly Scene[], assets: Assets) {
       textures.set(id, texture);
     }
     for (const scene of scenes) {
-      if (scene.reelClip?.imageId === undefined) continue;
-      reelMasks.set(scene, await decodeMask(scene, scene.reelClip, assets));
+      if (scene.reelClip?.imageId === undefined || reelMasks.has(scene)) {
+        continue;
+      }
+      reelMasks.set(scene, await decodeMask(scene.reelClip, assets));
     }
   } catch (error) {
     close();
@@ -67,7 +70,7 @@ async function decode(bytes: Uint8Array<ArrayBuffer>) {
   });
 }
 
-async function decodeMask(scene: Scene, clip: Clip, assets: Assets) {
+async function decodeMask(clip: Clip, assets: Assets) {
   const imageId = clip.imageId;
   if (imageId === undefined) {
     throw new Error("Expected a reel mask image id.");
@@ -93,14 +96,16 @@ async function decodeMask(scene: Scene, clip: Clip, assets: Assets) {
       data.byteOffset,
       data.byteLength,
     );
+    // Keep the complete mask in its own local coordinates so moving a scene element
+    // that began outside the scene bounds never loses mask pixels.
     const coverage = coveragePicture(
-      clip,
-      scene.size,
+      { ...clip, transform: identity },
+      clip.size,
       new Map([[imageId, pixels]]),
     );
     return new Texture({
       source: new BufferImageSource({
-        ...scene.size,
+        ...clip.size,
         resource: coverage,
         format: "rgba8unorm",
         scaleMode: "nearest",
