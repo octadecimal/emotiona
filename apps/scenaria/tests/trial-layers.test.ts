@@ -23,7 +23,8 @@ import { chooseKeyColor, findReelArea } from '../../../libs/scenaria/provider/re
 import { getJob, runningClaim } from '../../../libs/scenaria/queue/index.ts';
 import { openScene } from '../../../libs/scenaria/revisions/index.ts';
 import { composite, gridSprites, type Sprite } from '../../../libs/scenaria/scene/index.ts';
-import { appPlan, applyRemoval, assembleSplit, assignLayers, buildToday, cardTurn, conceptInstructions, conceptSize, findReels, fitGrid, frameFromEdit,
+import { fitGrid } from '../../../libs/scenaria/scene/fit-grid.ts';
+import { appPlan, applyRemoval, assembleSplit, assignLayers, buildToday, cardTurn, conceptInstructions, conceptSize, findReels, frameFromEdit,
   framelessInstructions, framePhrase, JobFailed, matchColors, removalWords, runCandidate, savedJobs, splitter, surrounds, Unfinished, views, type RunJob } from '../tools/trial-layers.ts';
 import { conceptFixture } from './concept-fixture.ts';
 import { score, tally, type Marks, type Outcome } from './layer-scoring.ts';

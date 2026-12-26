@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import sharp from 'sharp';
 import { renderBuild } from '../worker/build.ts';
-import { validateInventory } from '../hosted/recovery.ts';
+import { backupPoint, restorePoint, validateInventory, type PrivateStore } from '../hosted/recovery.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
 import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount, projectMigrations } from '../../../libs/scenaria/projects/index.ts';
 import { frozen, requestRefinement } from '../../../libs/scenaria/refinements/index.ts';
-import { editScene, initialize, openScene, RevisionMissing } from '../../../libs/scenaria/revisions/index.ts';
-import { composite, drawScene, ReelMaskError } from '../../../libs/scenaria/scene/index.ts';
+import { editScene, initialize, openScene, restore, RevisionMissing } from '../../../libs/scenaria/revisions/index.ts';
+import { composite, drawScene, EditCommand, ReelMaskError } from '../../../libs/scenaria/scene/index.ts';
 import { syntheticImages } from '../../../libs/scenaria/testing/index.ts';
 import { badMasks, readBack } from './slot-fixture.ts';
 import { seedArtwork } from './revision-fixture.ts';
@@ -28,7 +29,7 @@ const arch = Uint8Array.from({ length: size.width * size.height }, (_, i) => {
 
 async function fixture(t: TestContext, maskSize = size, picture?: Buffer) {
   const dir = mkdtempSync(join(tmpdir(), 'reel-mask-'));
-  const db = openDatabase(join(dir, 'test.sqlite'));
+  const db = openDatabase(join(dir, 'scenaria.sqlite'));
   db.migrate(projectMigrations);
   const ownerId = db.write(tx => insertAccount(tx, 'artist', 'unused'));
   const { projectId, sceneId } = db.write(tx => createProject(tx, ownerId, { requestId: 'create', name: 'Garden' }).project);
@@ -51,8 +52,44 @@ async function fixture(t: TestContext, maskSize = size, picture?: Buffer) {
     command.document.grid = { ...command.document.grid, maskId };
     return db.write(tx => initialize(tx, scope, plan, command, 'prompt')).scene;
   };
-  return { db, scope, store, start, alternate };
+  return { db, dir, scope, store, start, alternate };
 }
+
+void test('a grid placement and its undo survive backup, replay, and history restore', async t => {
+  const { db, dir, scope, start } = await fixture(t);
+  const first = start('reel-mask');
+  const opening = { x: 66, y: 30, width: 188, height: 126 };
+  const apply = EditCommand.parse({ commandId: 'fit-grid', expectedRevision: first.revisionId,
+    target: 'reels', edit: { type: 'SetGridOpening', opening } });
+  const fitted = db.write(tx => editScene(tx, scope, apply));
+  assert.deepEqual(fitted.scene.grid, { ...first.grid, opening });
+  assert.ok(fitted.inverse);
+  const inverse = fitted.inverse;
+  const undo = db.write(tx => editScene(tx, scope, { ...inverse, commandId: 'undo-fit',
+    expectedRevision: fitted.scene.revisionId }));
+  assert.deepEqual(undo.scene.grid, first.grid);
+
+  const files = new Map<string, Buffer>();
+  const backup: PrivateStore = {
+    async put(key, file) { files.set(key, await readFile(file)); },
+    async get(key, file) { await writeFile(file, files.get(key)!); },
+  };
+  const id = await backupPoint(dir, backup);
+  const target = join(dir, 'restored');
+  mkdirSync(target);
+  await restorePoint(id, target, backup);
+  const recovered = openDatabase(join(target, 'scenaria.sqlite'));
+  try {
+    const reopened = recovered.read(tx => openScene(tx, scope)).scene;
+    assert.equal(reopened.state, 'built');
+    assert.deepEqual(reopened.grid, first.grid);
+    assert.deepEqual(recovered.write(tx => editScene(tx, scope, apply)), fitted);
+    const restored = recovered.write(tx => restore(tx, scope, { commandId: 'restore-fit',
+      expectedRevision: undo.scene.revisionId, revisionId: fitted.scene.revisionId }));
+    assert.deepEqual(restored.scene.grid, fitted.scene.grid);
+    validateInventory(recovered);
+  } finally { recovered.close(); }
+});
 
 void test('a saved reel mask cuts the reels the worker draws, and survives edits and recovery checks', async t => {
   const { db, scope, store, start } = await fixture(t);

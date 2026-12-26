@@ -10,6 +10,7 @@ function describe(scene: BuiltScene, { target, edit }: Change) {
   const parent = scene.hierarchy.elements.find(e => 'children' in e && e.children.includes(target));
   const label = (parent ? parent.name + ' / ' : '') + name(target) + ' · ';
   switch (edit.type) {
+    case 'SetGridOpening': return label + 'Change grid placement';
     case 'SetVisibility': return label + (edit.visible ? 'Show' : 'Hide');
     case 'SetLock': return label + (edit.lock ? 'Lock ' + edit.lock : 'Unlock');
     case 'SetPivot': return label + edit.variantId + (edit.pivot ? ' pivot ' + edit.pivot.x + ', ' + edit.pivot.y : ' reset pivot');
