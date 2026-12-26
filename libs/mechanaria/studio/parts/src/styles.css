@@ -1,0 +1,11 @@
+@import "./icon/icon.css";
+@import "./tree/tree.css";
+@import "./inspector/inspector.css";
+@import "./dock/dock.css";
+
+.ui-scroll-thin {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}

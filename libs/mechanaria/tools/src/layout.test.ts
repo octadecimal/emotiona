@@ -545,6 +545,18 @@ describe("the layout check fails", () => {
 
   const theme = "libs/mechanaria/theme";
 
+  it("rejects additional Storybook settings for editor parts", () => {
+    expect(after(".storybook/manager.ts", () => "", parts)).toEqual([
+      `${parts}: .storybook/manager.ts replaces the shared settings`,
+    ]);
+  });
+
+  it("rejects Storybook settings for a view", () => {
+    expect(after(".storybook/main.ts", () => "", view)).toEqual([
+      `${view}: .storybook/main.ts replaces the shared settings`,
+    ]);
+  });
+
   it.each([
     ["changed", ".storybook/main.ts", (text: string) => `${text}\n`],
     ["changed", ".storybook/preview.ts", (text: string) => `${text}\n`],

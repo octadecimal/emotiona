@@ -125,10 +125,28 @@ const everything = [...otherProductJobs, ...scenariaCompanionJobs, ...rust, 'dep
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 
-// Every Mechanaria project uses the core, except the tools and the theme.
 const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
-  .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
-const usingMechanariaCore = mechanariaProjects.filter((name) => !['mechanaria-tools', 'mechanaria-theme'].includes(name));
+  .map((file) => {
+    const project = JSON.parse(readFileSync(join(root, file), 'utf8'));
+    const manifest = JSON.parse(readFileSync(join(root, dirname(file), 'package.json'), 'utf8'));
+    return { ...project, packages: { ...manifest.dependencies, ...manifest.devDependencies } };
+  });
+const hasKind = (project, kinds) => kinds.some((kind) => project.tags.includes(`type:${kind}`));
+const mechanariaNames = (takes) => mechanariaProjects.filter(takes).map(({ name }) => name).join();
+const usingMechanariaCore = mechanariaNames((project) => !hasKind(project, ['tools', 'theme', 'parts']));
+const projectsByName = new Map(mechanariaProjects.map((project) => [project.name, project]));
+function reachesPackage(project, name, seen = new Set()) {
+  if (project.name === name || Object.hasOwn(project.packages, name)) return true;
+  if (seen.has(project.name)) return false;
+  seen.add(project.name);
+  return Object.entries(project.packages).some(([dependency, version]) => {
+    const next = projectsByName.get(dependency);
+    return next && version.startsWith('workspace:') && reachesPackage(next, name, seen);
+  });
+}
+const usingSharedUi = mechanariaNames((project) => reachesPackage(project, '@slotbench/ui'));
+const usingMechanariaTheme = mechanariaNames((project) => reachesPackage(project, 'mechanaria-theme'));
+const usingReact = mechanariaNames((project) => hasKind(project, ['theme', 'parts', 'view', 'studio']));
 
 // Every Emotiona project, by the part of the workspace job that checks it.
 const emotionaFolders = git(root, 'ls-files', '*/project.json').split('\n').map(dirname)
@@ -160,15 +178,15 @@ const cases = {
   'React, which both studios, Scenaria and the shared interface library use': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') },
     runs: ['mechanaria', ...scenaria, ...studio, 'other_projects'],
-    checks: { mechanaria: 'mechanaria-studio,mechanaria-theme', scenaria: 'scenaria,scenaria-libs', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+    checks: { mechanaria: usingReact, scenaria: 'scenaria,scenaria-libs', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
   },
   'the shared interface library': {
     changes: { 'libs/shared/ui/src/button/button.css': edit }, runs: ['mechanaria', ...studio, 'other_projects'],
-    checks: { mechanaria: 'mechanaria-theme', workspace: 'emotiona-studio', other_projects: 'shared-ui' },
+    checks: { mechanaria: usingSharedUi, workspace: 'emotiona-studio', other_projects: 'shared-ui' },
     parts: { web: 'emotiona-studio' }, rust: false,
   },
   "a color of Mechanaria's theme": {
-    changes: { 'libs/mechanaria/theme/src/mechanaria.css': edit }, runs: mechanaria, checks: { mechanaria: 'mechanaria-theme' },
+    changes: { 'libs/mechanaria/theme/src/mechanaria.css': edit }, runs: mechanaria, checks: { mechanaria: usingMechanariaTheme },
   },
   // Two products read math packages with it.
   'the consumer SDK': {
@@ -217,11 +235,11 @@ const cases = {
   'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
   'a Mechanaria library': {
     changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit },
-    runs: mechanaria, checks: { mechanaria: usingMechanariaCore.join() },
+    runs: mechanaria, checks: { mechanaria: usingMechanariaCore },
   },
   "Mechanaria's tools": {
     changes: { 'libs/mechanaria/tools/src/eslint.ts': edit },
-    runs: mechanaria, checks: { mechanaria: mechanariaProjects.join() },
+    runs: mechanaria, checks: { mechanaria: mechanariaProjects.map(({ name }) => name).join() },
   },
   'a new Mechanaria library with a package of its own': {
     changes: newLibrary('libs/mechanaria/modules/made-by-a-test/frontend', 'only-this-library-uses-it'),

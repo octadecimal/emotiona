@@ -168,7 +168,7 @@ const allowed: Record<string, Import> = {
   },
   "a view imports parts": {
     from: rail,
-    code: uses("mechanaria-studio-parts"),
+    code: uses("mechanaria-studio-parts/styles.css"),
   },
   "a view imports a shared library": {
     from: rail,
@@ -208,7 +208,7 @@ const allowed: Record<string, Import> = {
   },
   "the studio app imports parts": {
     from: studio,
-    code: uses("mechanaria-studio-parts"),
+    code: uses("mechanaria-studio-parts/styles.css"),
   },
   "the studio app imports a view": {
     from: studio,
@@ -476,7 +476,7 @@ const forbidden: Record<string, Import & { readonly why: string }> = {
   },
   "the preview imports parts": {
     from: preview,
-    code: uses("mechanaria-studio-parts"),
+    code: uses("mechanaria-studio-parts/styles.css"),
     why: limit("type:preview"),
   },
   "editing imports the engine frontend library": {
