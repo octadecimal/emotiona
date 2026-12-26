@@ -13,6 +13,23 @@ reviews. The first milestone is
 narrower than the full product. The studies authorize design exploration only.
 Formal planning, implementation and publication remain separate decisions.
 
+**A change on 25 and 26 December 2026.** New scenes will be split from the
+approved concept instead of painted layer by layer (D15). This changed D9,
+D15, D17, D31, D33, D41 and D47. Each names the owner's own decisions by their
+number in the [layers plan](../../plans/concept-layers.md#decisions), and
+marks separately what the owner approved by merging
+[that plan](https://github.com/octadecimal/slotbench/pull/690). D1, D22, D32
+and D68 now say which scenes they describe, as the same plan sets out.
+
+- A **three-layer scene** is split from its concept.
+- A **scene with props** has separate foreground objects, each painted from
+  words. The hosted app keeps building these, and saved ones stay valid.
+
+The design is adopted before the app changes. The local app also builds scenes
+with props until
+[Slice 8 of the layers plan](../../plans/concept-layers.md#slice-8-build-scenes-from-the-concept)
+merges.
+
 ## First milestone
 
 **D8 · Complete one creative loop.** Start from a prompt, generate a real
@@ -20,19 +37,28 @@ concept, approve it, assemble editable elements on a PixiJS canvas, change an
 element, save and reopen. This tests whether the artwork survives the whole
 workflow. A convincing static preview alone cannot answer that question.
 
-**D9 · Start with a known structure.** Use a background, reel frame, named
-runtime reel container and two independent foreground objects. For the Temple
-of the Sun example, move one brazier, hide the other and inspect what was
-behind both. Switch a variant without losing placement. Reopen the scene and
-check the same edits, artwork references and draw order.
+**D9 · Start with a known structure.** Build a new scene in three layers: the
+background, the reels, and one foreground for everything in front of the
+frame. Separate props are left for later. This is the owner's
+[Decision 2](../../plans/concept-layers.md#decisions), 25 December 2026.
 
-The five elements describe the first test. The editor should also be able to
-accept a hierarchy proposed by the art director or corrected by a person.
-Treat the eleven elements shown in the concept mockup as sample data.
+*Approved with the plan, 26 December 2026.* The reels are a group. It holds,
+frontmost first, the frame, the named runtime reel container and the panel
+behind the symbols. The frame and panel are layers only when the split
+separates them. Otherwise they stay part of the background. For the Temple of
+the Sun example, move the foreground slightly, hide it and inspect the frame
+and scenery behind it. Split the concept again (D15) without losing placement.
+Reopen the scene and check the same edits, artwork references and draw order.
+
+The first test had five elements: a background, a reel frame, the runtime reels
+and two independent foreground objects, one brazier to move and one to hide.
+On scenes with props, the editor should also be able to accept a
+hierarchy proposed by the art director or corrected by a person. Treat the
+eleven elements shown in the concept mockup as sample data.
 
 **First batch scope.** Use the creative loop in D8 and D9 to judge what
-belongs in the first batch. It includes plate-first scene assembly (D15) and
-guided correction (D16). The broader design decisions guide future work.
+belongs in the first batch. It includes splitting the concept into layers (D15)
+and guided correction (D16). The broader design decisions guide future work.
 Defer dynamic text, including runtime text bindings, to a later batch (D39).
 
 **D40 · One orientation first.** Complete the first creative loop in one
@@ -91,6 +117,13 @@ distinguishes five cases:
   they share the FLUX.1 dev non-commercial license family; any hosted
   enablement requires separate license review and authorization.
 
+*Approved with the plan, 26 December 2026.* All five cases need a selected
+prop. A three-layer scene has none, so it offers no prompted change, exact
+color, material change or drawn shape. They return with separate props. All
+three ways to split a concept (D15) use Kontext, so they run only in the local
+app. The hosted app keeps the plate-first build, which is the owner's
+[Decision 8](../../plans/concept-layers.md#decisions).
+
 **D42 · Save and reopen before export.** The first batch ends when the
 artist can reopen the project in Scenerra and continue editing with the
 same artwork, variants, hierarchy and placements. Keep scene data and
@@ -118,11 +151,17 @@ geometry from D33. Defer symbol generation and dedicated editing tools.
 
 **D47 · Validate two independent themes.** Run the complete creative loop
 with a familiar reference theme, then repeat it with a fresh prompt the
-owner chooses during testing. Use the same five-element structure (D9)
-and allow guided corrections in both runs. For each theme, approve a
-concept, build the scene, move one prop, hide the other and refine a
-selected prop by prompt. Save and reopen to check placement, visibility,
-draw order and access to both the original and the new variant.
+owner chooses during testing. Allow guided corrections in both runs.
+
+*Approved with the plan, 26 December 2026.* Use the three-layer structure (D9).
+For each theme, approve a concept, build the scene, move the foreground
+slightly and hide it. Refine its edge with Keep and Remove once
+[Slice 9](../../plans/concept-layers.md#slice-9-refine-a-concept-layers-edge)
+merges. Save and reopen to check placement, visibility, draw order and access
+to both the original and the refined version. Both runs wait for Slice 8, so
+that they test the new build. The earlier steps moved one prop, hid the other
+and refined a selected prop by prompt. The prompted change returns with
+separate props.
 
 **D48 · Complete both runs through Scenerra.** From the first prompt
 through reopening the saved project, the artist uses only Scenerra's UI.
@@ -209,48 +248,108 @@ elements that need independent editing, reuse or movement. Keep incidental
 details together and allow later splits or grouping. Use the source-specific
 build and repair workflows in D15.
 
+The adjustable breakdown describes scenes with props. A three-layer build has
+fixed layers. The artist can rename them and place the reel grid (D33).
+
 **D33 · Reel geometry at concept review.** When the reel dimensions are
 known, let the artist toggle between the original concept and a preview
 with the exact grid and provisional symbols before choosing **Build Scene**.
 Use the specified dimensions even if the painted reels show a different
 arrangement. Preserve the original concept for comparison.
 
-**D15 · Plate-first production for new scenes.** Build Scene first generates
-and saves an empty background, then generates the frame and each movable
-prop independently. Use the approved concept's written theme and style and
-the approved layer names and roles as art direction. The generated layers
-use empty latents. Use the approved placement and opening to assemble the
-scene, cut the frame aperture and place the exact runtime grid. Keep shadows
-and glow separate from each object's artwork. Use the concept to compare
-the result during review.
+*Approved with the plan, 26 December 2026.* The grid says where the symbol cells
+sit at rest. A **reel mask** says where symbols may show, and follows the
+frame's inner edge. The build adds the mask, and only the mask cuts the
+symbols, at rest and while they spin. On eight early builds the owner had
+called "the reel area mask where symbols get cut off" the biggest issue. The
+build never moves the grid that the artist placed. If the two don't fit, the
+scene still opens, and the editor says so and offers **Fit grid**.
 
-This restores the independent generation workflow demonstrated in Moonlit Cove
-(D10, Study 3). Keeping the generated plate allowed repositioning without
-inventing hidden scenery. The study used shared written direction, and the
-artist still chose and adjusted the artwork and layout. Guided extraction
-can retain visible concept details more closely, as in Studies 1 and 4.
-Background reconstruction guesses what the flat image occluded. Study 2
-compared fills against a known plate and measured substantial drift in those
-hidden areas. These studies used different inputs and manual steps.
+**Spin** scrolls the symbols in the editor, so the artist can check how they are
+cut. It saves nothing. Spin and the drawing of a mask came first. The warning
+and Fit grid come with
+[Slice 7b](../../plans/concept-layers.md#slice-7b-fit-the-grid-to-the-frame), and
+the first builds that add a mask with Slice 8.
 
-Give each layer only the part of the written direction that it should paint.
-The first implementation sent the whole concept prompt to every layer. In a
-[matched comparison](../journey-verification.md#layer-direction-comparison--24-december-2026)
-on 24 December 2026, that made backgrounds paint copies of the props and made
-prop requests paint pairs, frames or whole scenes. Splitting the direction
-into a setting, a frame finish and one object per prop removed the copies and
-gave a usable cutout in all 12 prop runs that described their objects,
-against 4 of 12 before. It keeps D10's independent layers and changes only
-the request text. With a theme that names no objects, both methods gave
-usable props, and the new ones are plainer ornaments.
+*The owner's [Decision 9](../../plans/concept-layers.md#decisions), 25 December
+2026.* Where the reel area is taller than the grid, partial symbols show at
+rest.
 
-Use extraction, local fill and reference-guided regeneration as explicit
-artist-directed repairs when working from flat artwork. Keep each repair
-candidate available for comparison and respect manual edits and locks.
-Any future reversal of the default for new scenes requires a matched
-comparison against a successful plate-first baseline covering art fidelity,
-the revealed background after moving or hiding layers, independent
-editability and the manual interventions each workflow requires.
+**D15 · Split the concept into layers for new scenes.** Build Scene splits the
+approved concept into a background, reels and a foreground (D9). Whatever the
+concept shows keeps the concept's own pixels. Image models find the layers and
+paint only the areas that a layer in front hides. This is adopted, and the local
+app switches to it when
+[Slice 8](../../plans/concept-layers.md#slice-8-build-scenes-from-the-concept)
+merges.
+
+*The owner's [decisions](../../plans/concept-layers.md#decisions):*
+
+- **Split the concept** instead of painting each layer from words (Decision 1,
+  25 December 2026).
+- **Three methods, with the mix as the default** (Decision 5, 26 December 2026).
+  The mix is Combined below. The other two stay available.
+- **A choice before the build and again after it** (Decision 7, 26 December
+  2026). The artist picks a method before Build Scene. Afterwards they can split
+  the same picture another way, compare the two and keep one. Plate-first
+  production, described below, isn't a choice.
+- **Qwen-Image-Layered is an app dependency** (Decision 6, 26 December 2026).
+  The app never downloads it, and says when it is missing.
+- **The hosted app keeps plate-first production** (Decision 8, 26 December 2026),
+  and says why, until a license review allows Kontext there.
+
+*Approved with the plan, 26 December 2026:*
+
+| Method | How it splits | In the comparison |
+| --- | --- | --- |
+| **Combined**, the default | Splits the whole picture at once with Qwen-Image-Layered. If the frame was left in the background, a Kontext edit takes it off. | Mix |
+| **One pass** | Splits the whole picture at once with Qwen-Image-Layered. The frame often stays in the background. | Model |
+| **Step by step** | Takes off the objects, then the frame, with Kontext edits. | Staged |
+
+- All three find the reel area with a Kontext edit. If there is none, the build
+  stops at once and says so.
+- A frame that can't be separated stays in the background. The scene still
+  opens and plays, and Chat says so.
+- The app never switches the method by itself. A method whose models are
+  missing can't be chosen.
+- A project keeps its one scene (D45). Splitting again changes that scene.
+  This arrives with
+  [Slice 8a](../../plans/concept-layers.md#slice-8a-split-the-picture-again),
+  after the new build.
+
+**Why.** Painting from words never gave the concept's own art. In the
+[comparison](#layer-split-comparison-evidence), every split screen matched its
+concept at rest, apart from at most 1.0% of its pixels, while the repainted
+scenes were new pictures. Splits have faults too. They show at the reels, or
+when a layer is hidden or moved, and no screen was free of them. Combined had
+the most marked faults of the three. It is the default because the owner picked
+it, and the choice exists because they expect that not everything will work the
+first time. The cost is that foreground objects no longer move separately.
+
+**What D15 was.** From 20 to 26 December 2026 it was plate-first production.
+Build Scene painted an empty background, then the frame and each prop
+independently, from the concept's written style and the layer names. No layer
+used the concept's pixels. Moonlit Cove (D10, Study 3) had shown that props
+could then move without anyone inventing the scenery behind them, while Study 2
+had measured how far a repair of a flat picture drifts in hidden areas. That
+drift is still a risk of splitting. D15 changed because the repainted frame and
+props looked plainer than the concept, and the owner chose to split it instead.
+D15 had asked for a matched comparison before any reversal, and D10 now holds
+it. Its baseline was Build Scene as it ran, with no manual step.
+
+Plate-first production still describes the hosted app, saved scenes with props
+and, until Slice 8 merges, the local app. These rules stay for them:
+
+- Give each layer only the part of the written direction that it should paint.
+  In a [matched comparison](../journey-verification.md#layer-direction-comparison--24-december-2026)
+  on 24 December 2026, sending the whole prompt to every layer put copies of
+  the props into backgrounds, and pairs, frames or whole scenes into props.
+  Splitting it gave a usable cutout in all 12 prop runs that described their
+  objects, against 4 of 12 before.
+- Keep shadows and glow separate from each object's artwork.
+- Use extraction, local fill and reference-guided regeneration as explicit
+  artist-directed repairs when working from flat artwork. Keep each repair
+  candidate available for comparison and respect manual edits and locks.
 
 **D16 · Guided correction.** In the first milestone, let the artist mark
 areas to keep or remove from an extraction. The art director uses those
@@ -267,7 +366,8 @@ the result against the surrounding artwork without opening another editor.
 until the first usable composition is ready. Let artists preview individual
 assets as they become available. Switch to the editable scene as soon as
 that first composition is ready and show further refinements live. Artists
-can work on the reel frame while the art director refines the braziers.
+can work on the reel frame while the art director refines the braziers of a
+scene with props. A split shows its layers as previews.
 Manual edits take priority throughout.
 
 **D21 · Review in the editor.** When Build Scene finishes, leave the scene
@@ -279,6 +379,8 @@ finding to focus the canvas and open the comparison slider over that region.
 within the configured limits. For example, a reel frame that cannot fit
 the required grid takes priority over a halo around a flame. Finish a
 first pass of the whole composition before retrying cosmetic flaws.
+That example describes scenes with props. A split doesn't retry a concept with
+no reel area (D15), and a grid that doesn't fit gets a warning (D33).
 
 **D73 · Targeted visual review.** For the first milestone, compare the
 first usable composition with the approved concept. Inspect individual
@@ -293,6 +395,12 @@ retries, keep the best editable result on the canvas. Flag the element
 in the Hierarchy and explain the issue in the art director's completion
 summary. Offer **Refine** for guided correction and **Retry** for another
 attempt. The artist can continue working elsewhere in the scene.
+
+*Approved with the plan, 26 December 2026.* A three-layer scene offers no Retry
+for a single layer. Its layers come from one split and must agree at rest. The
+artist splits the whole scene again instead, once Slice 8a merges (D15).
+**Refine** corrects the edge of the foreground, the frame or the reel mask once
+Slice 9 merges. Scenes with props keep both actions as described above.
 
 **D2 · The artist has priority.** The art director can evaluate, retry and
 place artwork autonomously. Show concise progress with expandable detail.
@@ -320,6 +428,10 @@ shadows and glow with it. Artists can adjust each effect's position, scale,
 opacity and color independently. For example, group a brazier's artwork,
 contact shadow and glow under one parent. Keep the effects separate so a
 future lighting pass can adapt them to the surrounding surfaces after a move.
+
+*Approved with the plan, 26 December 2026.* This describes scenes with props.
+Three-layer scenes keep the concept's own shadows and glow in each layer's
+pixels, with no separate effects to adjust.
 
 **D18 · Canvas selection.** Click a grouped prop to select the whole group.
 Double-click to go one level deeper. Escape moves up one level. Ctrl-click
@@ -485,6 +597,9 @@ against the approved concept and can request a correction or retry
 (D15, D16, D31–32). For example, if a brazier cutout loses its flame,
 the art director can recommend a new extraction. The worker checks the
 retry limit and runs the next step. Scene edits follow D66.
+
+Extracting or regenerating one element describes scenes with props. When a
+build splits the concept, the artist's chosen method sets the steps (D15).
 
 **D69 · Curated ComfyUI workflows.** Start with one tested, version-controlled
 workflow for each operation the ComfyUI adapter supports, such as concept
@@ -802,9 +917,9 @@ shadows. The result differed from the concept. These checks establish
 layering accuracy for one guided example. Automatic style matching and
 dynamic relighting remain unproven.
 
-This study established the plate-first baseline for D15. New scenes use
-independent scenery and movable artwork. Existing flat artwork uses guided
-extraction and background repair.
+This study established the plate-first baseline that D15 used until 26 December
+2026. The [later comparison](#layer-split-comparison-evidence) led to splitting
+the concept instead.
 
 ### Studies 4–6 · Aurora Palace
 
@@ -836,6 +951,55 @@ For D41, assess isolation and artistic fidelity separately. A change can
 stay inside the selected group and still miss the request. Consider a
 direct color adjustment for precise recoloring and an in-place comparison
 with the preserved original for generated replacements.
+
+### Layer split comparison evidence
+
+Three ways to split a concept were compared with Build Scene on 26 December
+2026, for D15. The
+[full record](../journey-verification.md#layer-split-comparison--26-december-2026)
+has the settings, every run and the limits.
+
+**Engineering results.** Fifteen new concepts ran twice with each method, with no
+manual step and with criteria frozen first. Two automated markers who weren't
+told the method judged each screen, and a fault that either saw counts. The
+numbers are screens with that fault.
+
+| | Build Scene | Step by step | One pass | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| Screens, of 30 runs | 26 | 20 | 21 | 21 |
+| Reels | 24 | 5 | 7 | 7 |
+| Frame behind the foreground | 7 | 5 | 9 | 10 |
+| Foreground hidden | 25 | 10 | 16 | 17 |
+| Reels hidden, where the frame separated | 3 of 26 | 12 of 17 | 6 of 8 | 11 of 18 |
+| The three layers | 8 | 12 | 14 | 15 |
+| Slight movement | 26 | 19 | 8 | 14 |
+| **Marked faults in all** | **93** | **63** | **60** | **74** |
+| Frame kept in the background, not a fault | 0 | 3 | 13 | 3 |
+| Seconds for a screen, middle | 86 | 113 | 124 | 149 |
+
+- **No method was clean.** Every screen had at least one fault. Combined had the
+  most of the three new methods. Step by step had the fewest in four of the six
+  rows. One pass has the lowest total partly because it kept the frame in the
+  background on 13 of 21 screens, which skips the row for hidden reels.
+- **At rest,** at most 1.0% of a split screen's pixels were more than 10 levels
+  off the concept. On Build Scene's screens it was 82.9 to 99.1%, because it
+  paints a new picture. That also makes its row for a hidden foreground hard to
+  pass, so don't compare that row with the others.
+- **Refusals.** All three refused the concept without a frame, as they should.
+  They also refused 7 or 8 of the 28 runs on concepts with a frame.
+- **What they need.** All three need Kontext, 11.9 GB, under the FLUX.1 dev
+  non-commercial license family. Combined and One pass also need
+  Qwen-Image-Layered, 30.2 GB, under Apache 2.0.
+- **Limits.** The concepts come from one image model, on one machine. The trial's
+  own assembly had two faults, which the counts include.
+
+**The owner's verdict, 26 December 2026.** The owner judged all fifteen concepts
+under neutral names, without being told the methods. They liked 11 screens each
+from Combined and One pass, 8 from Step by step and none from Build Scene. They
+picked Combined as the default and kept the others as options: "I don't
+anticipate everything to work right the first time". The builder had
+recommended Step by step. The owner's pick decides, not the count of faults
+([Decision 5](../../plans/concept-layers.md#decisions)).
 
 ## Shared UI investigation · 20 December 2026
 
