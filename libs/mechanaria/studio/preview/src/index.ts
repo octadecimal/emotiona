@@ -71,7 +71,7 @@ export function createPreview(options: PreviewOptions): PagePreview {
   const scenes = read(options.scenes);
   const marks = marksIn(place);
   const pointing = pointingIn(scenes);
-  const sound = previewSound(place.ownerDocument, load);
+  const sound = previewSound(place.ownerDocument, manifest.sounds, load);
   const preview = runPreview(
     buildsIn({
       place,
@@ -98,6 +98,10 @@ export function createPreview(options: PreviewOptions): PagePreview {
   return {
     ...preview,
     sounds: sound.bank,
+    show(game) {
+      sound.show(game);
+      preview.show(game);
+    },
     play() {
       sound.unlock();
       preview.play();

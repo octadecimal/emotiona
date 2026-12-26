@@ -25,8 +25,8 @@ export interface AudioOptions {
 }
 
 export interface PageAudio extends RunningSystem<Audio> {
-  /** Cuts every voice immediately, including those fading out. */
-  readonly cut: () => void;
+  /** Cuts voices immediately, including those fading out. */
+  readonly cut: (which?: "sustained") => void;
   /** Ends every sound, and lets go of the page and the speakers, for good. */
   readonly stop: () => void;
 }
@@ -54,7 +54,7 @@ export async function createAudio({
   const sounds =
     output?.sounds ?? (await decodeAll(Object.keys(bank), assets, report));
   let context: AudioContext | undefined;
-  const voices = new Set<() => void>();
+  const voices = new Map<() => void, boolean>();
   const { allow, stop, contract, system, running } = runAudio({
     bank,
     scenes,
@@ -67,12 +67,14 @@ export async function createAudio({
         voices.delete(voice.cut);
         ended();
       });
-      voices.add(voice.cut);
+      voices.set(voice.cut, how.loops || bank[id]?.kind === "music");
       return voice;
     },
   });
-  const cut = () => {
-    for (const end of voices) end();
+  const cut: PageAudio["cut"] = (which) => {
+    for (const [end, sustained] of [...voices]) {
+      if (which === undefined || sustained) end();
+    }
   };
 
   if (output) {
@@ -127,6 +129,7 @@ export async function createAudio({
     stop() {
       waiting.abort();
       listening.abort();
+      cut();
       stop();
       context?.close().catch(report);
       context = undefined;

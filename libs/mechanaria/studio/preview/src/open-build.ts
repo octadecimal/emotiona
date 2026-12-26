@@ -84,7 +84,7 @@ export function buildsIn({
       });
       taken.push(stage.stop);
       const audio = await openAudio(game, stage, files);
-      taken.push(audio.stop, () => audio.audible(false));
+      taken.push(audio.stop, () => audio.cutRound());
 
       const report = (failure: unknown) => console.error(failure);
       const graph = mustPass(
@@ -122,7 +122,7 @@ export function buildsIn({
             ...values.flatMap((name) => [`settled.${name}`, `shown.${name}`]),
           ],
           () => {
-            if (reader.read("lifecycle") === "idle") audio.audible(false);
+            if (reader.read("lifecycle") === "idle") audio.finishRound();
             changed();
           },
         ),
@@ -147,12 +147,13 @@ export function buildsIn({
           onStage: stage.running.read("scenes") as readonly string[],
         }),
         jumpTo(step) {
-          audio.audible(false);
+          audio.cutRound();
           engine.jumpTo(step);
         },
+        cutSound: () => audio.cutRound(),
         walkOn() {
           if (reader.read("lifecycle") !== "presenting") return;
-          audio.audible(true);
+          audio.startRound();
           engine.walkOn();
         },
         appear() {

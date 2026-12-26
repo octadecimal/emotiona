@@ -15,6 +15,7 @@ export interface Build {
   readonly round: SampleRound;
   now(): Moment;
   jumpTo(step: number): void;
+  cutSound(): void;
   /** Plays on from where a jump holds. */
   walkOn(): void;
   /**
@@ -123,6 +124,7 @@ export function runPreview(
   /** Stops a round that plays, at the step it is at. */
   const halt = () => {
     if (playing && !building) shown?.jumpTo(shown.now().step);
+    else shown?.cutSound();
     playing = false;
   };
 

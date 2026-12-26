@@ -100,7 +100,9 @@ const openIt = () =>
           stage,
         }),
         cut() {},
-        audible() {},
+        startRound() {},
+        finishRound() {},
+        cutRound() {},
       }),
   })(gameNamed("game"), win, () => {});
 

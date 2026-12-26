@@ -108,6 +108,7 @@ export function setUp() {
                 changed();
               },
               walkOn: () => void (one.walking = one.step < steps),
+              cutSound() {},
               appear() {
                 if (one.drawFailure) throw new Error(one.drawFailure);
                 one.state = "on the page";

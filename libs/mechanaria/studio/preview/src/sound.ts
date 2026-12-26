@@ -1,4 +1,7 @@
-import type { Assets } from "mechanaria-engine-core/systems/frontend/assets";
+import type {
+  AssetManifest,
+  Assets,
+} from "mechanaria-engine-core/systems/frontend/assets";
 import {
   createAudio,
   decodeSound,
@@ -8,27 +11,47 @@ import type { Game } from "mechanaria-studio-editing/core";
 import type { SoundFiles } from "mechanaria-studio-editing/sounds";
 
 /** One set of decoded files and two outputs, owned by the preview page. */
-export function previewSound(page: Document, load: () => Promise<Assets>) {
+export function previewSound(
+  page: Document,
+  manifest: AssetManifest["sounds"],
+  load: () => Promise<Assets>,
+) {
   const sounds = new Map<string, AudioBuffer>();
   const decoding = new Map<string, Promise<void>>();
   const report = (failure: unknown) => console.error(failure);
   let stopped = false;
+  let latest: Game["sounds"] | undefined;
+  let active: (() => void) | undefined;
   let output:
     { context: AudioContext; round: GainNode; bank: GainNode } | undefined;
 
+  const visibility = new AbortController();
+  const follow = () => {
+    const { context } = output ?? {};
+    if (!context) return;
+    if (page.visibilityState !== "visible") {
+      void context.suspend().catch(report);
+    } else if (context.state !== "running") {
+      void context.resume().catch(report);
+    }
+  };
   const unlock = () => {
-    if (stopped || !page.defaultView?.navigator.userActivation.isActive) return;
+    if (stopped) return;
     try {
       if (!output) {
+        if (!page.defaultView?.navigator.userActivation.isActive) return;
         const context = new AudioContext();
-        const round = new GainNode(context, { gain: 0 });
+        const round = new GainNode(context, { gain: active ? 1 : 0 });
         const bank = new GainNode(context);
         output = { context, round, bank };
         round.connect(context.destination);
         bank.connect(context.destination);
+        page.addEventListener("visibilitychange", follow, {
+          signal: visibility.signal,
+        });
+        active?.();
       }
-      if (output.context.state === "suspended")
-        void output.context.resume().catch(report);
+      follow();
     } catch (failure) {
       report(failure);
     }
@@ -67,11 +90,16 @@ export function previewSound(page: Document, load: () => Promise<Assets>) {
     if (!output) return;
     const wanted = request;
     const { context, bank } = output;
+    const sound = latest && Object.hasOwn(latest, id) ? latest[id] : undefined;
     try {
       await decode(id, await load());
       const buffer = sounds.get(id);
       if (!buffer || wanted !== request) return;
-      const source = new AudioBufferSourceNode(context, { buffer });
+      const source = new AudioBufferSourceNode(context, {
+        buffer,
+        loop: sound?.loops ?? false,
+      });
+      bank.gain.value = sound?.volume ?? 1;
       const finish = () => {
         source.removeEventListener("ended", finish);
         source.disconnect();
@@ -97,7 +125,8 @@ export function previewSound(page: Document, load: () => Promise<Assets>) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    seconds: (id) => sounds.get(id)?.duration,
+    seconds: (id) =>
+      Object.hasOwn(manifest, id) ? manifest[id]?.seconds : undefined,
     play: (id) => void playBank(id),
     stop: stopBank,
   };
@@ -105,13 +134,20 @@ export function previewSound(page: Document, load: () => Promise<Assets>) {
   return {
     bank,
     unlock,
+    show: (game: Game) => {
+      latest = game.sounds;
+    },
     build: async (game: Game, stage: PageStage, assets: Assets) => {
       const { sounds: gameSounds, scenes } = game;
       await Promise.all(
         Object.keys(gameSounds).map((id) => decode(id, assets)),
       );
-      let audible = false;
-      let refresh: (() => void) | undefined;
+      let scenesOnStage: ((show: boolean) => void) | undefined;
+      // A context created midway through a round needs the current scene's audio.
+      const startScenes = () => {
+        scenesOnStage?.(false);
+        scenesOnStage?.(true);
+      };
       const audio = await createAudio({
         page,
         assets,
@@ -121,30 +157,43 @@ export function previewSound(page: Document, load: () => Promise<Assets>) {
         stage: {
           followScenes(listener) {
             let onStage: readonly string[] = [];
-            refresh = () => listener(audible ? onStage : []);
+            scenesOnStage = (show) => listener(show ? onStage : []);
             return stage.followScenes((ids) => {
               onStage = ids;
-              refresh?.();
+              if (active === startScenes) listener(ids);
             });
           },
         },
-        output: { sounds, node: () => (audible ? output?.round : undefined) },
+        output: {
+          sounds,
+          node: () => (active === startScenes ? output?.round : undefined),
+        },
       });
       return {
         ...audio,
-        audible(next: boolean) {
-          if (audible === next) return;
-          audible = next;
-          if (output) output.round.gain.value = next ? 1 : 0;
-          if (!next) audio.cut();
-          // Scene music starts afresh on Play. Neither it nor effects wait through a jump.
-          refresh?.();
+        startRound() {
+          audio.cut();
+          active = startScenes;
+          if (output) output.round.gain.value = 1;
+          startScenes();
+        },
+        finishRound() {
+          if (active !== startScenes) return;
+          active = undefined;
+          audio.cut("sustained");
+        },
+        cutRound() {
+          if (active === startScenes) active = undefined;
+          audio.cut();
+          scenesOnStage?.(false);
+          if (!active && output) output.round.gain.value = 0;
         },
       };
     },
     stop() {
       if (stopped) return;
       stopped = true;
+      visibility.abort();
       stopBank();
       listeners.clear();
       sounds.clear();
