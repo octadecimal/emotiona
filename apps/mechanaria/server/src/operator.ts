@@ -44,8 +44,11 @@ export interface OperatorParts {
 /** The game's operator group, answering any number of requests at once. */
 export interface Operator {
   readonly rules: SessionRules;
-  /** Rejects when it fails. The round, if it has one, is then left for a restart. */
-  answer(asked: PlayerRequest): Promise<Json>;
+  /**
+   * Rejects when it fails, or with the signal's reason. What it had begun is then cut
+   * off, and its round, if it has one, is left for a restart.
+   */
+  answer(asked: PlayerRequest, end?: AbortSignal): Promise<Json>;
   /** The rounds that a stop left open. Ask before the first request. */
   unfinished(): Promise<readonly Unfinished[]>;
   finish(found: Unfinished): Promise<void>;
@@ -118,11 +121,17 @@ export function createOperator(parts: OperatorParts): Operator {
 
   return {
     rules,
-    answer(asked) {
+    answer(asked, end) {
       const graph = open(asked);
-      const answered = graph.endWith(graph.answer);
+      const ended = later<never>();
+      const cut = () => ended.reject(end?.reason);
+      end?.addEventListener("abort", cut, { once: true });
+      if (end?.aborted) cut();
+      const answered = graph.endWith(
+        Promise.race([graph.answer, ended.promise]),
+      );
       graph.request.announce();
-      return answered;
+      return answered.finally(() => end?.removeEventListener("abort", cut));
     },
     async unfinished() {
       const graph = openForServer();

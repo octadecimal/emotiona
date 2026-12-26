@@ -1,5 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { open } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStandInRandom } from "mechanaria-engine-core/systems/backend/random/stand-in";
@@ -125,10 +132,11 @@ it("answers with what the player can do about it", async () => {
   expect(lines.at(-1)).toContain("There is nothing to pick.");
 });
 
+const math = picking();
+
 describe("does not start", () => {
   const bad = new Uint8Array(archive);
   bad[20_000] = (bad[20_000] ?? 0) ^ 1;
-  const math = picking();
 
   it.each<[string, Partial<ServerOptions>, string]>([
     ["with a damaged package", { math: bad }, "The math package is damaged"],
@@ -189,9 +197,10 @@ describe("does not start", () => {
       "Only a local server",
     ],
   ])("%s", async (_name, options, reason) => {
-    await expect(start(options)).rejects.toThrow(reason);
-    // And lets go of the journal.
-    await start();
+    const folder = join(data, "new");
+    await expect(start({ data: folder, ...options })).rejects.toThrow(reason);
+    // And leaves nothing behind.
+    expect(existsSync(folder)).toBe(false);
   });
 
   it("with a pause, in production", async () => {
@@ -217,6 +226,34 @@ describe("does not start", () => {
     await expect(start()).rejects.toThrow("do not agree at record");
     // It repairs nothing by itself.
     expect(readFileSync(journal(), "utf8")).toBe(wrong);
+  });
+
+  it("with the journal of other math", async () => {
+    await (await start()).stop();
+    const [first] = recordsIn(journal());
+    expect(first).toEqual({
+      module: "server",
+      version: 1,
+      math: game.math.identity,
+    });
+    const identity = "0".repeat(64);
+    const other = {
+      game: { ...game, math: { identity } },
+      math: { ...math, facts: { ...math.facts, identity } },
+    };
+    await expect(start(other)).rejects.toThrow("another --data folder");
+    await (await start()).stop();
+    expect(recordsIn(journal())).toEqual([first]);
+  });
+
+  it("with a journal that does not say its math", async () => {
+    const { url, ...server } = await start();
+    await newSession(url);
+    await server.stop();
+    const [, ...rest] = readFileSync(journal(), "utf8").split("\n");
+    writeFileSync(journal(), rest.join("\n"));
+    await expect(start()).rejects.toThrow("another --data folder");
+    expect(readFileSync(journal(), "utf8")).toBe(rest.join("\n"));
   });
 
   it("with the journal of a server that runs", async () => {
@@ -264,7 +301,129 @@ it("answers nothing after the journal failed, until it is started again", async 
   expect(await spin(again.url, id, "request-2")).toMatchObject({ status: 200 });
 });
 
+it("does not answer from memory when the journal fails meanwhile", async () => {
+  const wallet = createStandInWallet();
+  const clock = createStandInClock();
+  const server = await start({ wallet: wallet.library, clock });
+  const { url } = server;
+  const id = await newSession(url);
+  wallet.fail("answersLate");
+  const resumed = send(url, "session", { sessionId: id });
+  await until(() => clock.waiting() > 1);
+
+  const file = await open(journal());
+  const handle = Object.getPrototypeOf(file) as typeof file;
+  await file.close();
+  vi.spyOn(handle, "appendFile").mockRejectedValueOnce(new Error("disk full"));
+  expect(await send(url, "session", {})).toMatchObject({ status: 503 });
+  clock.advance(3000);
+  expect(await resumed).toMatchObject({
+    status: 503,
+    body: { error: "unavailable" },
+  });
+});
+
+describe("while the wallet does not answer", () => {
+  const away = async (...picks: Parameters<typeof picking>) => {
+    const wallet = createStandInWallet();
+    const clock = createStandInClock();
+    const { url } = await start({
+      wallet: wallet.library,
+      clock,
+      math: picking(...picks),
+    });
+    const id = await newSession(url);
+    expect(clock.waiting()).toBe(0);
+    wallet.fail("lost", Infinity);
+    return { wallet, clock, url, id };
+  };
+  /** Sends a message as a client that goes away before the answer. */
+  const leave = (url: string, path: string, message: object) => {
+    const gone = new AbortController();
+    const answer = fetch(`${url}/api/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(message),
+      signal: gone.signal,
+    });
+    return async () => {
+      gone.abort();
+      await expect(answer).rejects.toThrow("abort");
+    };
+  };
+
+  it("a session start is given up after a while, and can be sent again", async () => {
+    const { wallet, clock, url, id } = await away();
+    for (const message of [{}, { sessionId: id }]) {
+      const answer = send(url, "session", message);
+      await until(() => clock.waiting() > 0);
+      await new Promise((next) => setTimeout(next, 50));
+      clock.advance(5000);
+      expect(await answer).toMatchObject({
+        status: 503,
+        body: { error: "unavailable" },
+      });
+      // Nobody asks the wallet for it any more.
+      expect(clock.waiting()).toBe(0);
+    }
+    wallet.recover();
+    expect((await send(url, "session", { sessionId: id })).status).toBe(200);
+    expect((await send(url, "session", {})).body["balance"]).toBe("100000");
+  });
+
+  it("a session start ends with the client that asked for it", async () => {
+    const { clock, url, id } = await away();
+    for (const message of [{}, { sessionId: id }]) {
+      const go = leave(url, "session", message);
+      await until(() => clock.waiting() > 1);
+      await go();
+      await until(() => clock.waiting() === 0);
+    }
+  });
+
+  it("a spin goes on without its client", async () => {
+    const { wallet, clock, url, id } = await away("win");
+    const message = { sessionId: id, requestId: "request-1", bet: "200" };
+    const go = leave(url, "spin", message);
+    await until(() => clock.waiting() > 0);
+    await go();
+    await new Promise((next) => setTimeout(next, 50));
+    clock.advance(6000);
+    expect(clock.waiting()).toBe(1);
+    wallet.recover();
+    clock.advance(2000);
+    await until(() => steps().at(-1) === "closed");
+    expect(await spin(url, id, "request-1")).toMatchObject({
+      body: { outcome: "settled", balance: "100400" },
+    });
+  });
+});
+
 describe("a stop", () => {
+  it.each([
+    ["nothing", ""],
+    ["half of its headers", "POST /api/spin HTTP/1.1\r\nhost: x\r\n"],
+    [
+      "half of its message",
+      "POST /api/spin HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{",
+    ],
+  ])("does not wait for a client that sent %s", async (_name, sent) => {
+    const server = await start();
+    const socket = connect(Number(new URL(server.url).port), "127.0.0.1");
+    try {
+      socket.on("error", () => {});
+      await new Promise((resolve) => socket.once("connect", resolve));
+      if (sent) await new Promise((resolve) => socket.write(sent, resolve));
+      await new Promise((next) => setTimeout(next, 50));
+      const from = performance.now();
+      await server.stop();
+      expect(performance.now() - from).toBeLessThan(3000);
+    } finally {
+      socket.destroy();
+    }
+    await start();
+  });
+
   it("lets a running round finish", async () => {
     const wallet = createStandInWallet();
     const clock = createStandInClock();

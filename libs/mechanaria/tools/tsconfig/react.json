@@ -1,0 +1,4 @@
+{
+  "extends": "./frontend.json",
+  "compilerOptions": { "jsx": "react-jsx" }
+}

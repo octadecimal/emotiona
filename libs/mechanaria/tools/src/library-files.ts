@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { Script } from "node:vm";
-import { tagsOf, type Library } from "./libraries.ts";
+import { reactTypes, tagsOf, type Library } from "./libraries.ts";
 
 const tools = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -12,6 +12,40 @@ export const settingPackages: Readonly<Record<string, string>> = {
   ...tools.devDependencies,
   "mechanaria-tools": "workspace:*",
 };
+
+// React and its test packages have the versions that Emotiona's Studio uses.
+const reactPackages = {
+  react: "19.3.1",
+  "react-dom": "19.3.1",
+};
+const reactSettingPackages = {
+  "@testing-library/jest-dom": "8.0.0",
+  "@testing-library/react": "16.3.3",
+  "@testing-library/user-event": "14.6.15",
+  "@types/react": "19.3.3",
+  "@types/react-dom": "19.3.0",
+  jsdom: "31.3.0",
+};
+
+/** The packages a library must list, by where its package.json lists them. */
+export function requiredPackages({ type }: Library) {
+  const usesReact = reactTypes.includes(type);
+  return {
+    dependencies: usesReact ? reactPackages : {},
+    devDependencies: {
+      ...settingPackages,
+      ...(usesReact ? reactSettingPackages : {}),
+    },
+  };
+}
+
+/** The packages that only a library with React may list. */
+export const reactNames: readonly string[] = [
+  ...Object.keys(reactPackages),
+  "@testing-library/react",
+  "@types/react",
+  "@types/react-dom",
+];
 
 function target(command: string) {
   return {
@@ -42,9 +76,13 @@ const toolsInputs = [
 
 // Each library names the root file itself. A relative path in the tools package would
 // break in the tools that look for it where the package is linked.
-const compilerOf = ({ side }: Library, folder: string) => [
+const compilerOf = (
+  { type, side }: Library,
+  folder: string,
+  settings: string = reactTypes.includes(type) ? "react" : side,
+) => [
   posix.relative(folder, "tsconfig.base.json"),
-  `mechanaria-tools/tsconfig/${side}.json`,
+  `mechanaria-tools/tsconfig/${settings}.json`,
 ];
 
 /**
@@ -60,9 +98,19 @@ export const browserTests = {
   }),
 };
 
+/** The studio's server runs in Node, so its folder has settings of its own. */
+const serverFolder = "server";
+
 /** The settings every library shares. The layout check fails one that differs. */
 export function sharedSettings(library: Library) {
   const compiler = compilerOf(library, library.folder);
+  const usesReact = reactTypes.includes(library.type);
+  const hasServer = library.type === "studio";
+  const testFiles = usesReact
+    ? ["test.ts", "test.tsx", "test-support.ts", "test-support.tsx"]
+    : ["test.ts", "test-support.ts"];
+  // What lets a file of a library with React import a style sheet.
+  const declared = usesReact ? ["mechanaria-tools/css"] : [];
   return {
     "project.json": {
       $schema: posix.relative(
@@ -77,24 +125,45 @@ export function sharedSettings(library: Library) {
       targets: {
         format: target("prettier --check ."),
         lint: target("eslint ."),
-        typecheck: target("tsc && tsc --project tsconfig.src.json"),
+        typecheck: target(
+          [
+            "tsc",
+            "tsc --project tsconfig.src.json",
+            ...(hasServer
+              ? [`tsc --project ${serverFolder}/tsconfig.json`]
+              : []),
+          ].join(" && "),
+        ),
         test: target("vitest run"),
       },
     },
     // Tests may use Node. What ships is checked again without it.
     "tsconfig.json": {
       extends: compiler,
-      compilerOptions: { types: ["node"] },
+      compilerOptions: { types: ["node", ...declared] },
       include: ["src"],
     },
     "tsconfig.src.json": {
       extends: compiler,
+      ...(usesReact ? { compilerOptions: { types: declared } } : {}),
       include: ["src"],
-      exclude: ["src/**/*.test.ts", "src/**/*.test-support.ts"],
+      exclude: testFiles.map((ending) => `src/**/*.${ending}`),
     },
+    ...(hasServer
+      ? {
+          [`${serverFolder}/tsconfig.json`]: {
+            extends: compilerOf(
+              library,
+              `${library.folder}/${serverFolder}`,
+              "backend",
+            ),
+            include: ["."],
+          },
+        }
+      : {}),
     "eslint.config.mjs":
       'import { libraryLint } from "mechanaria-tools/eslint";\n\nexport default libraryLint(import.meta.dirname);\n',
-    "vitest.config.mjs": 'export { default } from "mechanaria-tools/vitest";\n',
+    "vitest.config.mjs": `export { default } from "mechanaria-tools/vitest${usesReact ? "-react" : ""}";\n`,
   } as const;
 }
 
@@ -111,6 +180,7 @@ function exportsOf({ type }: Library): Record<string, string> {
     // Each part has its own import path, so no slice edits a shared entry file.
     case "core":
     case "systems":
+    case "editing":
       return { "./*": "./src/*/index.ts" };
     case "game":
       return { ".": "./src/index.ts", "./*": "./*" };
@@ -120,7 +190,12 @@ function exportsOf({ type }: Library): Record<string, string> {
 }
 
 function packageJson(library: Library) {
-  const usesCore = library.type !== "core";
+  const { dependencies, devDependencies } = requiredPackages(library);
+  const sorted = (packages: Readonly<Record<string, string>>) =>
+    Object.fromEntries(
+      Object.entries(packages).sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+  const all = sorted({ ...ownDependencies(library), ...dependencies });
   return {
     name: library.name,
     version,
@@ -129,13 +204,30 @@ function packageJson(library: Library) {
     type: "module",
     exports: exportsOf(library),
     prettier: "mechanaria-tools/prettier.json",
-    ...(usesCore
-      ? { dependencies: { "mechanaria-engine-core": "workspace:*" } }
-      : {}),
-    devDependencies: Object.fromEntries(
-      Object.entries(settingPackages).sort(([a], [b]) => (a < b ? -1 : 1)),
-    ),
+    ...(Object.keys(all).length > 0 ? { dependencies: all } : {}),
+    devDependencies: sorted(devDependencies),
   };
+}
+
+/** What a new library of this type starts out using. */
+function ownDependencies({ type }: Library): Record<string, string> {
+  const core = { "mechanaria-engine-core": "workspace:*" };
+  const editing = { "mechanaria-studio-editing": "workspace:*" };
+  switch (type) {
+    case "core":
+    case "parts":
+      return {};
+    case "preview":
+      return {
+        ...core,
+        "mechanaria-engine-frontend": "workspace:*",
+        ...editing,
+      };
+    case "view":
+      return editing;
+    default:
+      return core;
+  }
 }
 
 /** Whether a constant can have a name in the file below, beside what that imports. */
@@ -157,11 +249,15 @@ function sources({
   name,
   side,
 }: Library): Record<string, string | object> {
+  // TypeScript fails a folder that has no file.
+  const server: Record<string, string> =
+    type === "studio" ? { "server/index.ts": "export {};\n" } : {};
   const data = publishedData[type];
   if (!data) {
     return {
+      ...server,
       "src/index.ts":
-        type === "core" || type === "systems"
+        type === "core" || type === "systems" || type === "editing"
           ? "// TypeScript wants a file to check. Delete this one once a folder here has code.\nexport {};\n"
           : "export {};\n",
     };

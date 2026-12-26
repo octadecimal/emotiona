@@ -43,10 +43,12 @@ Sending a spin again with the same id is always safe. It has the same answer, or
 
 ## Starting and stopping
 
-- **Before it listens,** the server checks the math package, that it is the one the game pins, the game's backend, that every bet level pays whole cents, and that rounds and money agree at every record of the journal. If anything is wrong, it says what and does not start. It never repairs the journal.
-- **It finishes each round that a stop left open** from its last recorded step. If the wallet does not answer, it asks again every two seconds, and the sessions of those rounds cannot spin until it does.
+- **Before it opens the journal,** the server checks the math package, that it is the one the game pins, the game's backend and its settings, and that every bet level pays whole cents. If anything is wrong, it says what, and makes no folder and no file.
+- **Before it listens,** it checks that the journal belongs to the same math, and that rounds and money agree at every record. If they do not, it says where and does not start. Use another `--data` folder for other math.
+- **It changes a journal at start in two ways only.** It drops a last line that a stop cut short, which nobody was told of. And it finishes each round that a stop left open, from its last recorded step. It never corrects a record. If the wallet does not answer, it asks again every two seconds, and the sessions of those rounds cannot spin until it does.
+- **While the wallet does not answer,** a session start gets `unavailable` after five seconds and is safe to send again. A spin goes on until its round is closed, even when its client has gone.
 - **If the journal cannot be written,** every request is answered with `unavailable` until the server is started again.
-- **On Ctrl+C** it gives running requests five seconds. The next start finishes the rest.
+- **On Ctrl+C** it gives running requests five seconds, and then closes every connection. The next start finishes the rest.
 
 ## In a test
 

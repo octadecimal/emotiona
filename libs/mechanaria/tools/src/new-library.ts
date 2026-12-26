@@ -5,6 +5,9 @@
 //   node libs/mechanaria/tools/src/new-library.ts game pocket-lines
 //   node libs/mechanaria/tools/src/new-library.ts systems frontend
 //   node libs/mechanaria/tools/src/new-library.ts app client
+//   node libs/mechanaria/tools/src/new-library.ts view rail
+//
+// The studio app and its editing, preview and parts libraries take no name.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { format } from "prettier";
@@ -18,6 +21,11 @@ const parents: Readonly<Record<string, string>> = {
   core: "libs/mechanaria/engine/core",
   systems: "libs/mechanaria/engine",
   app: "apps/mechanaria",
+  editing: "libs/mechanaria/studio/editing",
+  preview: "libs/mechanaria/studio/preview",
+  parts: "libs/mechanaria/studio/parts",
+  view: "libs/mechanaria/studio/views",
+  studio: "apps/mechanaria/studio",
 };
 
 export async function writeLibrary(
@@ -29,13 +37,19 @@ export async function writeLibrary(
   const library = libraryAt(folder);
   if (library?.type !== type) {
     throw new Error(
-      `Use one of these. Names are lower case, with hyphens. The engine, the tools and the
-apps keep their own names, and a game's name does not end in a side:
+      `Use one of these. Names are lower case, with hyphens. The engine, the tools, the apps and
+the studio's libraries keep their own names, a game's or a view's name does not end in a
+side, and a game's name does not start with studio:
   module <name> <frontend or backend>
   group <name> <frontend or backend>
   game <name>
   systems <frontend or backend>
-  app <client or server>`,
+  app <client or server>
+  editing
+  preview
+  parts
+  view <name>
+  studio`,
     );
   }
   if (existsSync(join(root, folder, "project.json"))) {

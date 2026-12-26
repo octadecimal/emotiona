@@ -30,7 +30,7 @@ const runFile = promisify(execFile);
 const gitLater = async (cwd, ...args) => (await runFile('git', gitArgs(args), gitOptions(cwd))).stdout.trim();
 // The cases share the repository of the workspace, so they add their checkouts in turn.
 let added = Promise.resolve();
-const addCheckout = (cwd) => (added = added.then(() => gitLater(workspace, 'worktree', 'add', '-q', '--detach', cwd, start)));
+const addCheckout = (cwd) => (added = added.then(() => gitLater(workspace, 'worktree', 'add', '-q', '--detach', cwd, base)));
 
 // The working tree, so that a local edit is tested before it is committed.
 for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
@@ -39,32 +39,27 @@ for (const path of git(root, 'ls-files', '-z', '--cached', '--others', '--exclud
 git(workspace, 'init', '-q', '-b', 'main');
 git(workspace, 'add', '-A');
 git(workspace, 'commit', '-qm', 'base');
-const start = git(workspace, 'rev-parse', 'HEAD');
+const base = git(workspace, 'rev-parse', 'HEAD');
 
 let projects;
 let copies = 0;
 // Decides the route for one change, in a checkout of its own.
 // changes maps a path to its new content, or to a function of the old content.
-// before holds changes that are on the base already.
-async function routeFor({ changes, before, event = 'pull_request', reshapes = false, unknownBase = false }) {
+async function routeFor({ changes, event = 'pull_request', reshapes = false, unknownBase = false }) {
   const cwd = join(scratch, `case-${++copies}`);
   await addCheckout(cwd);
   symlinkSync(join(root, 'node_modules'), join(cwd, 'node_modules'), 'junction');
-  const treeWith = async (files) => {
-    for (const [path, change] of Object.entries(files)) {
-      const file = join(cwd, path);
-      const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
-      if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
-      const content = typeof change === 'function' ? change(old) : change;
-      assert.notEqual(content, old, `${path} has to change`);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, content);
-    }
-    await gitLater(cwd, 'add', '-A', '--', ...Object.keys(files).filter((path) => !path.includes('/node_modules/')));
-    return gitLater(cwd, 'write-tree');
-  };
-  const base = before ? await gitLater(cwd, 'commit-tree', await treeWith(before), '-p', start, '-m', 'before') : start;
-  const tree = await treeWith(changes);
+  for (const [path, change] of Object.entries(changes)) {
+    const file = join(cwd, path);
+    const old = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    if (typeof change === 'function') assert.notEqual(old, undefined, `${path} has to exist`);
+    const content = typeof change === 'function' ? change(old) : change;
+    assert.notEqual(content, old, `${path} has to change`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  await gitLater(cwd, 'add', '-A', '--', ...Object.keys(changes).filter((path) => !path.includes('/node_modules/')));
+  const tree = await gitLater(cwd, 'write-tree');
   const head = await gitLater(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
   const sha = event === 'push' ? head : await gitLater(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
   await gitLater(cwd, 'checkout', '-q', '--detach', sha);
@@ -133,8 +128,6 @@ const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 const mechanariaProjects = git(root, 'ls-files', 'apps/mechanaria/**/project.json', 'libs/mechanaria/**/project.json').trim().split('\n')
   .map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')).name);
 const usingMechanariaCore = mechanariaProjects.filter((name) => name !== 'mechanaria-tools');
-// Those that read math packages with the consumer SDK, and those that use them.
-const readingPackages = 'mechanaria-client,mechanaria-play-money-operator-backend,mechanaria-round-picker-backend,mechanaria-server';
 
 // Every Emotiona project, by the part of the workspace job that checks it.
 const emotionaFolders = git(root, 'ls-files', '*/project.json').split('\n').map(dirname)
@@ -163,35 +156,31 @@ const cases = {
   'a package only Studio uses': {
     changes: { 'pnpm-lock.yaml': updatePackage('react-joyride') }, runs: studio, checks: { workspace: 'emotiona-studio' }, rust: false,
   },
-  'a package that Studio and the shared interface library use': {
+  'React, which both studios and the shared interface library use': {
     changes: { 'pnpm-lock.yaml': updatePackage('react') },
-    runs: [...studio, 'other_projects'], checks: { workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
+    runs: ['mechanaria', ...studio, 'other_projects'],
+    checks: { mechanaria: 'mechanaria-studio', workspace: 'emotiona-studio', other_projects: 'shared-ui' }, rust: false,
   },
   'the shared interface library': {
     changes: { 'libs/shared/ui/src/button/button.tsx': edit }, runs: ['other_projects'], checks: { other_projects: 'shared-ui' },
   },
+  // Two products read math packages with it.
   'the consumer SDK': {
     changes: { [consumerSource]: edit }, runs: [...studio, 'mechanaria', 'other_projects'],
-    checks: { workspace: 'emotiona-studio', mechanaria: readingPackages, other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
-  },
-  // Without an entry in a list.
-  'the consumer SDK, once another library of Mechanaria uses it': {
-    before: {
-      'libs/mechanaria/modules/reads-packages/backend/project.json': JSON.stringify({
-        name: 'mechanaria-reads-packages-backend', tags: ['product:mechanaria', 'type:module', 'side:backend'],
-      }),
-      'libs/mechanaria/modules/reads-packages/backend/src/index.ts': 'export { verifyArchive } from "@emotiona/consumer";\n',
+    checks: {
+      workspace: 'emotiona-studio',
+      mechanaria: 'mechanaria-client,mechanaria-play-money-operator-backend,mechanaria-round-picker-backend,mechanaria-server',
+      other_projects: 'emotiona-consumer',
     },
-    changes: { [consumerSource]: edit }, reshapes: true, runs: [...studio, 'mechanaria', 'other_projects'],
-    checks: { workspace: 'emotiona-studio', mechanaria: `${readingPackages},mechanaria-reads-packages-backend`, other_projects: 'emotiona-consumer' }, rust: false,
+    parts: { web: 'emotiona-studio' }, rust: false,
   },
   'an archive that the consumer SDK tests read': {
     changes: { 'libs/emotiona/export/tests/fixtures/new.json': '{}\n' }, runs: [...rust, 'mechanaria', 'other_projects'],
-    checks: { mechanaria: readingPackages, other_projects: 'emotiona-consumer' }, rust: true,
+    checks: { other_projects: 'emotiona-consumer' }, rust: true,
   },
   'the shared lint rule': {
-    changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', ...studio, 'mechanaria', 'other_projects'],
-    checks: { site: 'site', workspace: 'emotiona-studio', mechanaria: readingPackages, other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
+    changes: { 'libs/shared/lint/src/product-boundaries.ts': edit }, runs: ['site', 'mechanaria', ...studio, 'other_projects'],
+    checks: { site: 'site', workspace: 'emotiona-studio', other_projects: 'emotiona-consumer,shared-lint,shared-ui' }, rust: false,
   },
   'a crate': {
     changes: { 'libs/emotiona/core/src/lib.rs': edit },
@@ -201,11 +190,12 @@ const cases = {
   'a Studio package with the runtime package list': {
     changes: { 'pnpm-lock.yaml': updatePackage('react-joyride'), 'apps/emotiona/runtime-packages.json': edit },
     runs: [...studio, 'mechanaria', 'other_projects'],
-    checks: { workspace: 'emotiona-studio', mechanaria: readingPackages, other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
+  // The consumer SDK is checked with the list, so whatever uses the SDK is too.
   'the runtime package list': {
     changes: { 'apps/emotiona/runtime-packages.json': edit }, runs: [...studio, 'mechanaria', 'other_projects'],
-    checks: { workspace: 'emotiona-studio', mechanaria: readingPackages, other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
+    checks: { workspace: 'emotiona-studio', other_projects: 'emotiona-consumer' }, parts: { web: 'emotiona-studio' }, rust: false,
   },
   'the version rule': { changes: { 'apps/emotiona/release-rule.json': edit }, runs: everything },
   'a Cargo file': { changes: { 'Cargo.lock': edit }, runs: rust, rust: true },

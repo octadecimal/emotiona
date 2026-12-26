@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { libraryAt, tagsOf, type Library } from "./libraries.ts";
+import { libraryAt, reactTypes, tagsOf, type Library } from "./libraries.ts";
 import {
   browserTests,
   publishedData,
-  settingPackages,
+  reactNames,
+  requiredPackages,
   sharedSettings,
 } from "./library-files.ts";
 
@@ -102,15 +103,35 @@ function libraryProblems(
     "mechanaria-tools/prettier.json",
   );
   if (library.type !== "tools") {
+    const required = requiredPackages(library);
+    const runtime = (manifest["dependencies"] ?? {}) as Json;
     const packages = (manifest["devDependencies"] ?? {}) as Json;
-    for (const [name, version] of Object.entries(settingPackages)) {
+    for (const [name, version] of Object.entries(required.dependencies)) {
+      same(`the package ${name}`, runtime[name], version);
+    }
+    for (const [name, version] of Object.entries(required.devDependencies)) {
       same(`the development package ${name}`, packages[name], version);
+    }
+  }
+  // A library without React lists it nowhere.
+  if (!reactTypes.includes(library.type)) {
+    const listed = [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ].flatMap((field) => Object.keys((manifest[field] ?? {}) as Json));
+    for (const name of reactNames) {
+      if (listed.includes(name)) {
+        problems.push(`package.json lists ${name}, which it may not use`);
+      }
     }
   }
 
   const { "project.json": shared, ...always } = sharedSettings(library);
   const files: Readonly<Record<string, string | object>> =
-    library.type === "app" && existsSync(join(folder, browserTests.folder))
+    ["app", "studio"].includes(library.type) &&
+    existsSync(join(folder, browserTests.folder))
       ? {
           ...always,
           [`${browserTests.folder}/tsconfig.json`]:
