@@ -717,15 +717,25 @@ async fn fifth_failure_locks_the_username() {
 async fn limited_requests_skip_password_verification() {
     let site = site();
     let router = site.router();
+    let mut fastest_check = Duration::MAX;
     for _ in 0..5 {
+        let started = std::time::Instant::now();
         attempt(&router, MEMBER, "wrong").await;
+        fastest_check = fastest_check.min(started.elapsed());
     }
-    let started = std::time::Instant::now();
+    let mut fastest_refusal = Duration::MAX;
     for _ in 0..20 {
-        assert_limited(&attempt(&router, MEMBER, PASSWORD).await);
+        let started = std::time::Instant::now();
+        let refused = attempt(&router, MEMBER, PASSWORD).await;
+        fastest_refusal = fastest_refusal.min(started.elapsed());
+        assert_limited(&refused);
     }
-    // Twenty argon2 verifications would take far longer than this.
-    assert!(started.elapsed() < Duration::from_secs(2));
+    // A refusal that ran argon2 would take as long as a check. Other tests can slow some
+    // attempts down, but hardly all of them, so this compares the fastest of each.
+    assert!(
+        fastest_refusal < fastest_check / 2,
+        "{fastest_refusal:?} against {fastest_check:?}"
+    );
     // A limited attempt is not a new failure: the window still ends 900 s after
     // the first five.
     site.advance(900);
