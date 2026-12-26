@@ -54,6 +54,8 @@ export const button = defineModule(descriptor, (context, descriptor) => {
           place();
         },
         pressed() {
+          // The model may have changed since this was drawn.
+          if (!isOn()) return;
           click?.play();
           announce("pressed", carried());
         },

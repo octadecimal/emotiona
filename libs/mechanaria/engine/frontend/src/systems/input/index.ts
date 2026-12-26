@@ -29,7 +29,7 @@ export function createInput({
   stage,
 }: {
   readonly canvas: HTMLCanvasElement;
-  readonly stage: Pick<PageStage, "isAt">;
+  readonly stage: Pick<PageStage, "frontAt">;
 }): PageInput {
   const page = canvas.ownerDocument;
   const window = page.defaultView;
@@ -46,6 +46,7 @@ export function createInput({
     if (!button) {
       button = page.createElement("button");
       button.type = "button";
+      // From a screen reader. The keys are heard below.
       button.addEventListener("click", () => presses.press(area), { signal });
       buttons.set(area, button);
       pageButtons.append(button);
@@ -61,16 +62,19 @@ export function createInput({
     press = undefined;
     presses.release(counts);
   };
-  const isOn = ({ element }: PressArea, event: PointerEvent) =>
-    stage.isAt(element, event);
+  const areaAt = (event: PointerEvent) => {
+    const elements = presses.areas.map(({ element }) => element);
+    const front = stage.frontAt(elements, event);
+    return front && presses.areaOn(front);
+  };
 
   canvas.addEventListener(
     "pointerdown",
     (event) => {
       // Not a second finger, and not another button of the mouse.
       if (press || !event.isPrimary || event.button !== 0) return;
-      const area = presses.areas.find((one) => one.on && isOn(one, event));
-      if (!area) return;
+      const area = areaAt(event);
+      if (!area?.on) return;
       press = { area, pointer: event.pointerId };
       // So that it is heard when it is let go beside the canvas.
       canvas.setPointerCapture(event.pointerId);
@@ -78,21 +82,19 @@ export function createInput({
     },
     { signal },
   );
-  canvas.addEventListener(
-    "pointermove",
-    (event) => {
-      if (event.pointerId !== press?.pointer) return;
-      if (!isOn(press.area, event)) end(false);
-    },
-    { signal },
-  );
-  canvas.addEventListener(
-    "pointerup",
-    (event) => {
-      if (event.pointerId === press?.pointer) end(isOn(press.area, event));
-    },
-    { signal },
-  );
+  // While another button of the mouse is down, letting go of the first is a move.
+  for (const moved of ["pointermove", "pointerup"] as const) {
+    canvas.addEventListener(
+      moved,
+      (event) => {
+        if (event.pointerId !== press?.pointer) return;
+        const isOnIt = areaAt(event) === press.area;
+        const isDown = (event.buttons & 1) !== 0;
+        if (!isDown || !isOnIt) end(isOnIt);
+      },
+      { signal },
+    );
+  }
   for (const lost of ["pointercancel", "lostpointercapture"] as const) {
     canvas.addEventListener(
       lost,
@@ -109,47 +111,39 @@ export function createInput({
     return { triggers: { skip() {} } };
   });
 
-  let isSpaceDown = false;
+  let isSpaceTaken = false;
   window.addEventListener(
     "keydown",
     (event) => {
-      const { target, code, key, repeat } = event;
-      const at = target instanceof window.Element ? target : undefined;
-      if (at && pageButtons.contains(at)) {
-        // The button does the rest. Enter would press it again while it is held.
-        if (repeat && key === "Enter") event.preventDefault();
-        return;
-      }
-      const isCommand = event.ctrlKey || event.altKey || event.metaKey;
-      if (code !== "Space" || isCommand || event.defaultPrevented) return;
-      if (at?.closest(typedIn)) return;
-      // Neither scrolls the page nor presses the control that has the focus.
+      const { target, code, key } = event;
+      const [area] = [...buttons].find(([, one]) => one === target) ?? [];
+      const isSpace = code === "Space";
+      if (!isSpace && !(area && key === "Enter")) return;
+      if (event.defaultPrevented) return;
+      if (target instanceof window.Element && target.closest(typedIn)) return;
+      // Neither scrolls the page nor presses the control that has the focus. The browser
+      // would press it only when Space goes up, when a press may mean something else.
       event.preventDefault();
-      if (repeat || isSpaceDown) return;
-      isSpaceDown = true;
-      announce("spinPressed");
+      if (isSpace) isSpaceTaken = true;
+      const { repeat, shiftKey, ctrlKey, altKey, metaKey } = event;
+      if (repeat || shiftKey || ctrlKey || altKey || metaKey) return;
+      if (area) presses.press(area);
+      else announce("spinPressed");
     },
     { signal },
   );
   window.addEventListener(
     "keyup",
     (event) => {
-      if (event.code !== "Space" || !isSpaceDown) return;
-      isSpaceDown = false;
-      // Some browsers press the control that has the focus only now.
+      if (event.code !== "Space" || !isSpaceTaken) return;
+      isSpaceTaken = false;
+      // Some browsers press the control even so.
       event.preventDefault();
     },
     { signal },
   );
   // Whatever is let go from now on, the page does not hear.
-  window.addEventListener(
-    "blur",
-    () => {
-      isSpaceDown = false;
-      end(false);
-    },
-    { signal },
-  );
+  window.addEventListener("blur", () => end(false), { signal });
 
   return {
     contract: input,

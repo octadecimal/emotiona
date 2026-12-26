@@ -91,6 +91,7 @@ function open(
     ...input,
     playing: audio.playing,
     set,
+    model: graph.model.reader,
     heard,
     snap: () => graph.snap(),
     press: () => input.press(root),
@@ -159,6 +160,17 @@ describe("a plain button", () => {
     set({ lifecycle: "idle" });
     expect(look()).toEqual(atRest);
     release(true);
+    expect(heard).toEqual([]);
+  });
+
+  it("asks the model again when it is pressed before it is drawn", () => {
+    const { set, model, press, heard } = open();
+    model.subscribe(["session.language"], () => {
+      // The button hears of this only after this listener.
+      set({ lifecycle: "waiting" });
+      press();
+    });
+    set({ "session.language": "de" });
     expect(heard).toEqual([]);
   });
 

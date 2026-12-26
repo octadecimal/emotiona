@@ -1,23 +1,28 @@
-// The demo scene with a spin button and a bet button that only say what they hear.
+// The demo scene with a spin button and both bet buttons, which only say what they hear.
 import { startSystems } from "../../src/start-systems.ts";
 
 declare global {
   interface Window {
     heard: string[];
-    /** Says whether the spin button can be pressed. */
-    setSpin: (on: boolean) => void;
+    /** Says whether a button can be pressed. */
+    setButton: (name: ButtonName, on: boolean) => void;
+    /** Moves it from rest, as a module does. */
+    moveButton: (name: ButtonName, x: number, y: number) => void;
     stopInput: () => void;
   }
 }
 
+// The first is not the one in front: "less" is in front of "more".
+const elements = { spin: "spin-button", more: "bet-plus", less: "bet-minus" };
+type ButtonName = keyof typeof elements;
+
 const heard: string[] = [];
 window.heard = heard;
-const { input } = await startSystems(document);
+const { input, stage } = await startSystems(document);
 input.running.listen((event) => heard.push(event));
-const [spin] = (["spin", "more"] as const).map((name) => {
-  const element = { spin: "spin-button", more: "bet-plus" }[name];
+const watch = (name: ButtonName) => {
   const button = input.system.watch(
-    { scene: "pocket-table", element },
+    { scene: "pocket-table", element: elements[name] },
     {
       held: (is) => heard.push(`${name} ${is ? "down" : "up"}`),
       pressed: () => heard.push(`${name} pressed`),
@@ -25,7 +30,16 @@ const [spin] = (["spin", "more"] as const).map((name) => {
   );
   button.set({ name, on: true });
   return button;
-});
-window.setSpin = (on) => spin?.set({ name: "spin", on });
+};
+const buttons = {
+  spin: watch("spin"),
+  more: watch("more"),
+  less: watch("less"),
+};
+window.setButton = (name, on) => buttons[name].set({ name, on });
+window.moveButton = (name, x, y) =>
+  stage.system
+    .element({ scene: "pocket-table", element: elements[name] })
+    .move(x, y);
 window.stopInput = input.stop;
 document.title = "Ready";

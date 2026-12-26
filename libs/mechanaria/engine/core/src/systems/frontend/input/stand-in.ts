@@ -25,15 +25,10 @@ export function createStandInInput(): StandInInput {
     announce = say;
     return { triggers: { skip() {} } };
   });
-  // A reference may also hold a note.
-  const placeOf = (one: ReferenceTarget) =>
-    "element" in one ? [one.scene, one.element].join() : "";
   const hold = (element: ReferenceTarget) => {
-    const area = presses.areas.find(
-      (one) => placeOf(one.element) === placeOf(element),
-    );
+    const area = presses.areaOn(element);
     if (!area) throw new Error("Nothing there can be pressed.");
-    presses.hold(area);
+    return presses.hold(area);
   };
   return {
     contract: input,
@@ -43,8 +38,7 @@ export function createStandInInput(): StandInInput {
     hold,
     release: (counts) => presses.release(counts),
     press(element) {
-      hold(element);
-      presses.release(true);
+      if (hold(element).started) presses.release(true);
     },
     pressSpace: () => announce("spinPressed"),
   };

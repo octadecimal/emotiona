@@ -28,13 +28,13 @@ export interface StageOptions {
 
 export interface PageStage extends RunningSystem<Stage> {
   /**
-   * Whether a point of the page, as a pointer event gives it, is on an element that is
-   * on stage and shown. It does not ask what is in front of the element.
+   * Of these elements, the one in front at a point of the page, as a pointer event gives
+   * it. Only those that are on stage and shown count, each with its whole rest box.
    */
-  isAt(
-    element: ReferenceTarget,
+  frontAt(
+    elements: readonly ReferenceTarget[],
     point: { readonly clientX: number; readonly clientY: number },
-  ): boolean;
+  ): ReferenceTarget | undefined;
   /**
    * Draws nothing more, and lets go of the images and the canvas. The browser does not
    * draw on that canvas again, so the next stage needs a new one.
@@ -148,9 +148,17 @@ async function openStage(
 
   return {
     ...stage,
-    isAt(reference, { clientX, clientY }) {
+    frontAt(references, { clientX, clientY }) {
       const { left, top } = canvas.getBoundingClientRect();
-      return element(reference).isAt(root, clientX - left, clientY - top);
+      const there = new Map(
+        references
+          .map((one) => [element(one), one] as const)
+          .filter(([one]) => one.isAt(root, clientX - left, clientY - top)),
+      );
+      return (stage.running.read("scenes") as readonly string[])
+        .flatMap((id) => [...(built.get(id)?.elements.values() ?? [])])
+        .map((one) => there.get(one))
+        .find((one) => one !== undefined);
     },
   };
 }

@@ -10,13 +10,22 @@ export interface Presses {
   readonly system: Input;
   /** In the order in which modules made them. */
   readonly areas: readonly PressArea[];
-  /** Starts a press. Does nothing on an area that is off, or beside another press. */
-  hold(area: PressArea): void;
+  /** The area on an element. When there are several, one that is on. */
+  areaOn(element: ReferenceTarget): PressArea | undefined;
+  /** Starts a press, unless the area is off or another press is under way. */
+  hold(area: PressArea): { readonly started: boolean };
   /** Ends the press under way, if there is one. */
   release(counts: boolean): void;
   /** A press that takes no time, as from a key. */
   press(area: PressArea): void;
 }
+
+/** By scene and name, as each reference is an object of its own. */
+const isSame = (one: ReferenceTarget, other: ReferenceTarget) =>
+  "element" in one &&
+  "element" in other &&
+  one.scene === other.scene &&
+  one.element === other.element;
 
 /** What the page's input and its stand-in share: the areas, and one press at a time. */
 export function createPresses(
@@ -45,10 +54,15 @@ export function createPresses(
     get areas() {
       return [...areas.keys()];
     },
+    areaOn(element) {
+      const there = presses.areas.filter((one) => isSame(one.element, element));
+      return there.find((one) => one.on) ?? there[0];
+    },
     hold(area) {
-      if (held || !area.on) return;
+      if (held || !area.on) return { started: false };
       held = area;
       areas.get(area)?.held(true);
+      return { started: true };
     },
     release(counts) {
       const listener = held && areas.get(held);

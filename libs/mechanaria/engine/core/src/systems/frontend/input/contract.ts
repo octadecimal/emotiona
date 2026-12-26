@@ -32,7 +32,10 @@ export interface Pressable {
 
 /** The input as a module sees it. */
 export interface Input {
-  /** Makes an element one that can be pressed. It is off until it is set. */
+  /**
+   * Makes an element one that can be pressed. It is off until it is set. Where several
+   * are under the pointer, a press goes to the one in front, or to none if that is off.
+   */
   watch(element: ReferenceTarget, listener: PressListener): Pressable;
 }
 

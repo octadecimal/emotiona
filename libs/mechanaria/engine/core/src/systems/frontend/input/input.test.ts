@@ -50,6 +50,24 @@ it("has one press at a time", () => {
   expect(heard).toEqual(["plus down", "plus up", "plus pressed"]);
 });
 
+it("does not end a press that another element holds", () => {
+  const { hold, release, press, heard } = open(minus, plus);
+  hold(plus);
+  press(minus);
+  expect(heard).toEqual(["plus down"]);
+  release(true);
+  expect(heard).toEqual(["plus down", "plus up", "plus pressed"]);
+});
+
+it("tells elements apart by scene and by name", () => {
+  const { press, heard } = open(
+    { scene: "a", element: "b,c" },
+    { scene: "a,b", element: "c" },
+  );
+  press({ scene: "a,b", element: "c" });
+  expect(heard).toEqual(["c down", "c up", "c pressed"]);
+});
+
 it("does not count a press on a button that is off", () => {
   const { press, buttons, heard } = open(plus);
   buttons[0]?.set({ name: "Button", on: false });

@@ -43,18 +43,51 @@ test("a press starts and ends on one element", async ({ page }) => {
   expect(await heard(page)).toEqual([]);
 });
 
+test("a press goes to the button in front, also when that one is off", async ({
+  page,
+}) => {
+  await page.evaluate(() => window.moveButton("less", 332, 0));
+  await page.mouse.click(...more);
+  expect(await heard(page)).toEqual(["less down", "less up", "less pressed"]);
+  await page.evaluate(() => window.setButton("less", false));
+  await page.mouse.click(...more);
+  expect(await heard(page)).toEqual([]);
+});
+
+test("a press is over when its own mouse button is let go", async ({
+  page,
+}) => {
+  const { mouse } = page;
+  const both = async (letGoAt: readonly [number, number]) => {
+    await mouse.move(...spin);
+    await mouse.down();
+    await mouse.down({ button: "right" });
+    expect(await heard(page)).toEqual(["spin down"]);
+    await mouse.move(...letGoAt);
+    await mouse.up();
+  };
+  await both(spin);
+  expect(await heard(page)).toEqual(["spin up", "spin pressed"]);
+  await mouse.up({ button: "right" });
+  expect(await heard(page)).toEqual([]);
+  await both(nowhere);
+  await mouse.move(...spin);
+  await mouse.up({ button: "right" });
+  expect(await heard(page)).toEqual(["spin up"]);
+});
+
 test("a button that is off hears nothing, and going off ends its press", async ({
   page,
 }) => {
   await page.mouse.move(...spin);
   await page.mouse.down();
   await page.evaluate(() => {
-    window.setSpin(false);
-    window.setSpin(true);
+    window.setButton("spin", false);
+    window.setButton("spin", true);
   });
   await page.mouse.up();
   expect(await heard(page)).toEqual(givenUp);
-  await page.evaluate(() => window.setSpin(false));
+  await page.evaluate(() => window.setButton("spin", false));
   await page.mouse.click(...spin);
   await page.getByRole("button", { name: "spin" }).press("Enter");
   expect(await heard(page)).toEqual([]);
@@ -121,9 +154,10 @@ test("Space means spin once while it is held, and does nothing else", async ({
   await keyboard.press("Space");
   await keyboard.press("Enter");
   expect(await heard(page)).toEqual(["menu", "spinPressed", "menu"]);
-  // With another key it belongs to the browser.
-  await menu.blur();
-  await keyboard.press("Control+Space");
+  // With another key it is no spin, and still presses nothing.
+  for (const other of ["Shift", "Control", "Alt", "Meta"]) {
+    await keyboard.press(`${other}+Space`);
+  }
   expect(await heard(page)).toEqual([]);
 });
 
@@ -154,7 +188,7 @@ test("the page has a button for each element, for the keyboard and screen reader
   await keyboard.up("Space");
   expect(await heard(page)).toEqual(["spin pressed", "spin pressed"]);
 
-  await page.evaluate(() => window.setSpin(false));
+  await page.evaluate(() => window.setButton("spin", false));
   await expect(button).toBeFocused();
   await expect(button).toBeDisabled();
   await keyboard.press("Space");
@@ -163,6 +197,34 @@ test("the page has a button for each element, for the keyboard and screen reader
   await keyboard.press("Enter");
   expect(await heard(page)).toEqual(["more pressed"]);
   expect((await button.boundingBox())?.width).toBeLessThan(2);
+});
+
+test("what a key on a page button means is decided when it goes down", async ({
+  page,
+}) => {
+  const { keyboard } = page;
+  const button = page.getByRole("button", { name: "spin" });
+  await button.focus();
+  for (const key of ["Space", "Enter"]) {
+    await keyboard.down(key);
+    expect(await heard(page)).toEqual(["spin pressed"]);
+    await keyboard.up(key);
+    expect(await heard(page)).toEqual([]);
+    // It went down too early.
+    await page.evaluate(() => window.setButton("spin", false));
+    await keyboard.down(key);
+    await page.evaluate(() => window.setButton("spin", true));
+    await keyboard.down(key);
+    await keyboard.up(key);
+    expect(await heard(page)).toEqual([]);
+    for (const other of ["Shift", "Control", "Alt", "Meta"]) {
+      await keyboard.press(`${other}+${key}`);
+    }
+    expect(await heard(page)).toEqual([]);
+  }
+  // A screen reader sends only a click.
+  await button.evaluate((one: HTMLElement) => one.click());
+  expect(await heard(page)).toEqual(["spin pressed"]);
 });
 
 test("a page that loses the focus drops what is held", async ({ page }) => {
