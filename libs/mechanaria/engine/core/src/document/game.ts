@@ -4,6 +4,7 @@ import {
   sceneIdSchema,
   soundIdSchema,
   soundSchema,
+  wordKeySchema,
 } from "../contract/index.ts";
 
 export const gameSchema = z
@@ -49,7 +50,7 @@ export const gameSchema = z
     text: z
       .record(
         z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/),
-        z.record(z.string().min(1), z.string()),
+        z.record(wordKeySchema, z.string()),
       )
       .default({})
       .describe("The words of each language, by key."),

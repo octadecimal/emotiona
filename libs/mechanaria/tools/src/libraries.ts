@@ -60,13 +60,37 @@ const named: readonly (readonly [LibraryType, RegExp])[] = [
       `^libs/mechanaria/groups/(?<name>${word})/(?<side>frontend|backend)$`,
     ),
   ],
-  ["game", new RegExp(`^libs/mechanaria/games/(?<name>${word})$`)],
+  // With a side at its end, a game could have the package name of a module.
+  [
+    "game",
+    new RegExp(
+      `^libs/mechanaria/games/(?<name>${word})(?<!-(?:frontend|backend))$`,
+    ),
+  ],
   ["app", /^apps\/mechanaria\/(?<name>client|server)$/],
   ["tools", /^libs\/mechanaria\/tools$/],
 ];
 
+/** Package names that a module, a group or a game cannot take. */
+const taken = [
+  "mechanaria-engine-core",
+  "mechanaria-engine-frontend",
+  "mechanaria-engine-backend",
+  "mechanaria-tools",
+  "mechanaria-client",
+  "mechanaria-server",
+];
+
 /** The library that belongs in a folder, or undefined when no library does. */
 export function libraryAt(folder: string): Library | undefined {
+  const library = librarySaidBy(folder);
+  const isNamed = ["module", "group", "game"].includes(library?.type ?? "");
+  return library && isNamed && taken.includes(library.name)
+    ? undefined
+    : library;
+}
+
+function librarySaidBy(folder: string): Library | undefined {
   for (const [type, pattern] of named) {
     const match = pattern.exec(folder);
     if (!match) continue;

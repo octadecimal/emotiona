@@ -20,7 +20,11 @@
     },
     "scenes": {
       "type": "object",
-      "propertyNames": { "type": "string", "minLength": 1 },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!__proto__$)"
+      },
       "additionalProperties": {
         "type": "object",
         "properties": {
@@ -39,7 +43,11 @@
     },
     "stage": {
       "type": "array",
-      "items": { "type": "string", "minLength": 1 },
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!__proto__$)"
+      },
       "description": "The scenes on stage at the start, front first."
     },
     "sounds": {
@@ -82,7 +90,11 @@
       },
       "additionalProperties": {
         "type": "object",
-        "propertyNames": { "type": "string", "minLength": 1 },
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!__proto__$)"
+        },
         "additionalProperties": { "type": "string" }
       }
     },
@@ -344,7 +356,11 @@
         {
           "type": "object",
           "properties": {
-            "scene": { "type": "string", "minLength": 1 },
+            "scene": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?!__proto__$)"
+            },
             "element": { "type": "string", "minLength": 1 },
             "note": {
               "description": "Why it points here, when that is not the default.",
@@ -637,18 +653,17 @@
       ],
       "description": "Either a fixed value, or a path. A path starts with a model field, `event` for what started the orchestration, `claimed` for the events it claims, or the item of a `for-each`. `count` after a list is its length. Amounts inside a recorded event are in minor units here, like all money in the model."
     },
-    "Json": { "$ref": "#/$defs/__schema1" },
-    "__schema1": {
+    "Json": {
       "anyOf": [
         { "type": "string" },
         { "type": "number" },
         { "type": "boolean" },
         { "type": "null" },
-        { "type": "array", "items": { "$ref": "#/$defs/__schema1" } },
+        { "type": "array", "items": { "$ref": "#/$defs/Json" } },
         {
           "type": "object",
-          "propertyNames": { "type": "string" },
-          "additionalProperties": { "$ref": "#/$defs/__schema1" }
+          "propertyNames": { "type": "string", "pattern": "^(?!__proto__$)" },
+          "additionalProperties": { "$ref": "#/$defs/Json" }
         }
       ]
     },

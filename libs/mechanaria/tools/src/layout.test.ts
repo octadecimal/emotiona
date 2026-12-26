@@ -1,13 +1,16 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { layoutProblems, type GraphProject } from "./layout.ts";
 import type { Library } from "./libraries.ts";
 import { writeLibrary } from "./new-library.ts";
 import { TemporaryWorkspace } from "./workspace.test-support.ts";
 
 // The command's libraries, checked with the real commands and the real Nx graph.
+
+// Nx, ESLint and the rest start anew for each check, which takes long on a busy machine.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
 const core = fileURLToPath(new URL("../../engine/core", import.meta.url));
 
@@ -47,7 +50,7 @@ it("uses a system by the system's own path", () => {
     '{ "name": "emotiona-studio", "tags": ["product:emotiona"], "targets": { "test": {} } }',
   );
   projects = workspace.projects();
-}, 120_000);
+});
 
 afterAll(() => workspace.remove());
 
@@ -73,18 +76,12 @@ describe("the command", () => {
     ["types", "typescript/bin/tsc", []],
     ["shipped types", "typescript/bin/tsc", ["-p", "tsconfig.src.json"]],
     ["tests", "vitest/vitest.mjs", ["run"]],
-  ])(
-    "makes libraries that pass %s",
-    (_, script, args) => {
-      for (const { folder, type } of made) {
-        // TypeScript refuses a folder that holds no code yet.
-        if (type === "systems") workspace.write(`${folder}/src/a/index.ts`, "");
-        const path = join(workspace.root, "node_modules", script);
-        expect(() => workspace.run(path, args, folder)).not.toThrow();
-      }
-    },
-    180_000,
-  );
+  ])("makes libraries that pass %s", (_, script, args) => {
+    for (const { folder } of made) {
+      const path = join(workspace.root, "node_modules", script);
+      expect(() => workspace.run(path, args, folder)).not.toThrow();
+    }
+  });
 
   it("makes libraries that a change to the tools checks again", () => {
     const nx = join(workspace.root, "node_modules/nx/dist/bin/nx.js");
@@ -115,7 +112,7 @@ describe("the command", () => {
     expect(affected("apps/emotiona/studio/main.ts")).toEqual([
       "emotiona-studio",
     ]);
-  }, 60_000);
+  });
 
   it("refuses a name that has no place, and a library that exists", async () => {
     const { root } = workspace;
@@ -129,6 +126,41 @@ describe("the command", () => {
       "already holds a library",
     );
   });
+});
+
+describe("the command refuses a name", () => {
+  it.each([
+    ["of the engine", "module", "engine", "frontend"],
+    ["of the engine, for a group", "group", "engine", "backend"],
+    ["of the engine, for a game", "game", "engine-core"],
+    ["of the tools", "game", "tools"],
+    ["of an app", "game", "client"],
+    ["that a module could have", "game", "symbols-frontend"],
+  ])("%s", async (_, type, ...names) => {
+    await expect(writeLibrary(workspace.root, type, ...names)).rejects.toThrow(
+      "Use one of these",
+    );
+  });
+
+  it("that a module already has, for a group, and the other way round", async () => {
+    const taken = "already has the name";
+    const { root } = workspace;
+    await expect(
+      writeLibrary(root, "group", "reels", "frontend"),
+    ).rejects.toThrow(taken);
+    await expect(
+      writeLibrary(root, "module", "reel-set", "frontend"),
+    ).rejects.toThrow(taken);
+  });
+
+  it.each(["3d", "class", "await", "descriptor", "define-module"])(
+    "that code cannot use, such as %s",
+    async (name) => {
+      await expect(
+        writeLibrary(workspace.root, "module", name, "frontend"),
+      ).rejects.toThrow("cannot name");
+    },
+  );
 });
 
 describe("the layout check fails", () => {
@@ -188,6 +220,12 @@ describe("the layout check fails", () => {
       "the version in src/descriptor.json",
     ],
     [
+      "an empty version",
+      "package.json",
+      (text: string) => text.replace('"0.1.0"', '""'),
+      "package.json has no version",
+    ],
+    [
       "a name that differs from its descriptor's",
       "src/descriptor.json",
       (text: string) => text.replace("mechanaria-reels-frontend", "reels"),
@@ -235,15 +273,11 @@ describe("the layout check fails", () => {
       (text: string) => text.replace(/"vitest": "[^"]+"/, '"vitest": "4.0.0"'),
       "the development package vitest",
     ],
-  ])(
-    "a library with %s",
-    (_, file, change, problem) => {
-      const problems = after(file, change);
-      expect(problems).not.toEqual([]);
-      expect(problems[0]).toContain(`${folder}: ${problem}`);
-    },
-    60_000,
-  );
+  ])("a library with %s", (_, file, change, problem) => {
+    const problems = after(file, change);
+    expect(problems).not.toEqual([]);
+    expect(problems[0]).toContain(`${folder}: ${problem}`);
+  });
 
   it("a library with settings files below its top folder", () => {
     const files = [
@@ -254,7 +288,7 @@ describe("the layout check fails", () => {
       "package.json",
       "tsconfig.json",
       "vitest.config.mjs",
-    ].map((file) => `src/parts/deep/${file}`);
+    ].map((file) => `src/parts/dist/${file}`);
     for (const file of files) workspace.write(`${folder}/${file}`, "{}\n");
     try {
       expect(layoutProblems(workspace.root, projects).sort()).toEqual(
@@ -265,28 +299,33 @@ describe("the layout check fails", () => {
     }
   });
 
-  it("a library without a version, even when its descriptor has none", () => {
+  it.each([
+    ["without a version", ""],
+    ["with a version that is not text", '"version": ["0.1.0"],'],
+  ])("a library %s, even when its descriptor is the same", (_, version) => {
     const descriptor = `${folder}/src/descriptor.json`;
     const before = workspace.read(descriptor);
-    const without = (text: string) => text.replace(/"version": "[^"]+",/, "");
+    const without = (text: string) =>
+      text.replace(/"version": "[^"]+",/, version);
     workspace.write(descriptor, without(before));
     try {
       expect(after("package.json", without)).toEqual([
-        `${folder}: package.json has no version`,
+        `${folder}: package.json has no version such as 0.1.0`,
       ]);
     } finally {
       workspace.write(descriptor, before);
     }
-  }, 60_000);
+  });
 
-  it("a project in a folder where no library belongs", () => {
-    const project = {
-      name: "mechanaria-stray",
-      root: "libs/mechanaria/stray",
-      tags: ["product:mechanaria"],
-    };
+  it.each([
+    "libs/mechanaria/stray",
+    // This would take the package name of the library that may import pixi.js.
+    "libs/mechanaria/modules/engine/frontend",
+    "libs/mechanaria/games/engine-frontend",
+  ])("a project in %s, where no library belongs", (root) => {
+    const project = { name: "it", root, tags: ["product:mechanaria"] };
     expect(layoutProblems(workspace.root, [project])).toEqual([
-      "libs/mechanaria/stray: no Mechanaria library belongs in this folder",
+      `${root}: no Mechanaria library belongs in this folder`,
     ]);
   });
 });
