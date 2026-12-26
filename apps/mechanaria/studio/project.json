@@ -59,6 +59,21 @@
         "cwd": "{projectRoot}"
       }
     },
+    "edit": {
+      "command": "vite --mode edit",
+      "cache": false,
+      "continuous": true,
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "try-save": {
+      "command": "node server/try-save.ts",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
     "e2e": {
       "command": "tsc --project e2e/tsconfig.json && playwright test",
       "cache": false,

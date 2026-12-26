@@ -1,0 +1,23 @@
+# Mechanaria studio instructions
+
+The [Mechanaria instructions](../../../libs/mechanaria/AGENTS.md) apply here too. The [studio plan](../../../docs/plans/mechanaria-studio.md) holds the design.
+
+## Opening a game
+
+Run these from the repository root:
+
+| Command                                                | Opens                                                                            | Port |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------- | ---- |
+| `corepack pnpm exec nx run mechanaria-studio:dev`      | A fresh copy in `.copy`, which Git ignores. The next start deletes it            | 5283 |
+| `corepack pnpm exec nx run mechanaria-studio:edit`     | The game's own file. A save shows in `git diff`                                  | 5284 |
+| `corepack pnpm exec nx run mechanaria-studio:try-save` | A copy of its own. It saves one changed setting, prints the difference and stops | 5285 |
+
+- **Share only `dev`.** A relay makes each request look as if it came from this machine, so the server cannot tell who sent it. Never share the port of `edit`, and stop `edit` when you are done.
+- Share `dev` through a relay that gives the server its own local address as the host and the origin. The server refuses every other name.
+- `MECHANARIA_STUDIO_FILE` names another game file, from the repository root. `MECHANARIA_STUDIO_PORT` moves `dev`, and `MECHANARIA_STUDIO_EDIT_PORT` moves `edit`.
+
+## The server
+
+- `server` is part of Vite's development server and is in no build. The page may not import it.
+- It writes one file, which is fixed when it starts. Do not add a request that names a path, a host that it answers to, or a way around the checks in [endpoint.ts](server/endpoint.ts). A test must fail without each check.
+- The page reads and saves through [storage.ts](src/storage.ts).
