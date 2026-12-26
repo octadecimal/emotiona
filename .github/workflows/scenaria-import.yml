@@ -14,9 +14,9 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: 1e6eae2146c33084ccd9e716ae7dea369916e6c2
+  SOURCE: b84182fb2ffb692eed132bd1ed569dd85e4af58d
   # The commit of the move, which holds the import of that commit. Every job checks out this one.
-  MOVE: 7ac072201a8945da4ed242153cc706ceedfa02f8
+  MOVE: f75b1c57e73cbf81313bb1f96bc3d064f23b798a
   # The one package of the release whose version changes. Mechanaria uses the same pixi.js, and
   # pnpm keeps one set of dependencies for each version of a package.
   EARCUT: 3.3.0
@@ -257,6 +257,5 @@ jobs:
         with:
           path: ${{ runner.temp }}/records
       - run: |
-          cp tool/trial/* move/apps/scenaria/hosted/release/
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"
