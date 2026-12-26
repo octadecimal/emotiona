@@ -104,7 +104,7 @@ function Parts() {
           </Button>
           <IconButton label="Add">+</IconButton>
           <Button size="small">Small</Button>
-          <div className="wrap-fixture" style={{ width: 100 }}>
+          <div className="wrap-fixture" style={{ display: "grid", width: 100 }}>
             <Button wrap>Wrap a quiet label</Button>
             <Button wrap variant="primary">
               Wrap a primary label
