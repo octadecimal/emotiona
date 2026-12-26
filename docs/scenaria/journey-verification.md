@@ -1459,6 +1459,14 @@ zero at-rest compositor faults. All 65 frame separations were retained and
 every paired run yielded a screen. The per-screen marks, crop comparisons and
 excluded regions are retained with the private evidence.
 
+After marking, a reviewer who knew which side was which compared all 42
+marked regions as old and new crops. Each old crop showed the same fault or a
+larger one. This comparison does not replace the blind result. Counting the
+other way with the same row, view, kind, overlap and changed-pixel rules left
+96 unmatched old marks on 30 screens. The gate also required fewer halos,
+and halos stayed at 55 screens. After seeing the comparison, the owner chose
+to keep the fixes on 26 December 2026.
+
 ### Engineering delivery and remaining acceptance
 
 The engineering delivery covers the packaged worker, deterministic browser
