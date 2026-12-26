@@ -14,10 +14,10 @@ The rounds are the values recorded in the package's `events.ndjson`, laid out fo
 
 ## Rebuild
 
-Emotiona's export test [pocket_lines_demo.rs](../../../../emotiona/export/tests/pocket_lines_demo.rs) builds the package and pins its SHA-256. It reads no file here. With `POCKET_LINES_OUT` set, it writes the files above. Run this from the repository root in Bash:
+Emotiona's export test [pocket_lines_demo.rs](../../../../emotiona/export/tests/suite/pocket_lines_demo.rs) builds the package and pins its SHA-256. It reads no file here. With `POCKET_LINES_OUT` set, it writes the files above. Run this from the repository root in Bash:
 
 ```sh
-POCKET_LINES_OUT="$PWD/libs/mechanaria/games/pocket-lines/math" cargo test --locked -p emotiona-export --test pocket_lines_demo
+POCKET_LINES_OUT="$PWD/libs/mechanaria/games/pocket-lines/math" cargo test --locked -p emotiona-export --test suite pocket_lines_demo
 corepack pnpm --filter mechanaria-pocket-lines exec prettier --write math
 ```
 
@@ -25,7 +25,7 @@ Or in PowerShell:
 
 ```powershell
 $env:POCKET_LINES_OUT = "$PWD/libs/mechanaria/games/pocket-lines/math"
-cargo test --locked -p emotiona-export --test pocket_lines_demo
+cargo test --locked -p emotiona-export --test suite pocket_lines_demo
 Remove-Item Env:POCKET_LINES_OUT
 corepack pnpm --filter mechanaria-pocket-lines exec prettier --write math
 ```

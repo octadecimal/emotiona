@@ -1,3 +1,5 @@
+//! A program of its own, not a module of `suite`: these tests give the service a fixed time
+//! to accept a request before they signal it, and other tests could slow it down.
 #![cfg(unix)]
 
 mod common;
