@@ -18,6 +18,8 @@ These rules apply to every product. Before changing a product, also read its ins
 | Mechanaria | `apps/mechanaria`, `libs/mechanaria` | [Engine, modules and games](libs/mechanaria/AGENTS.md) |
 | Shared interface library | `libs/shared/ui` | [Parts and themes](libs/shared/ui/AGENTS.md) |
 | Slotbench landing page | `apps/site` | [Landing page](apps/site/AGENTS.md) |
+| Every product | `libs/shared/emotiona-consumer` | [Package reader](libs/shared/emotiona-consumer/README.md). It ships in Studio, so a change to it is an Emotiona version |
+| Every product | `libs/shared/lint` | The lint rule for product boundaries |
 
 `scripts/ci` serves the whole workspace. `docs/plans` holds the plans for every product.
 
@@ -25,6 +27,7 @@ These rules apply to every product. Before changing a product, also read its ins
 
 - A product uses its own libraries and shared ones in `libs/shared`, never another product's.
 - Every Nx project carries one `product:` tag. A test over Nx's project graph fails on a forbidden dependency.
+- Outside Mechanaria, a project that ESLint checks adds `productBoundaries("<product>")` from `@slotbench/lint/product-boundaries` to its settings, and `libs/shared/lint` to its lint inputs. Mechanaria's libraries have their own table.
 
 ## Implementation
 

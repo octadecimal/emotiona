@@ -24,7 +24,7 @@
     "lint": {
       "command": "eslint .",
       "cache": true,
-      "inputs": ["uiCheck"],
+      "inputs": ["uiCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
       "options": { "cwd": "libs/shared/ui" }
     },

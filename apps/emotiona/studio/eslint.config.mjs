@@ -1,4 +1,5 @@
 import eslint from "@eslint/js";
+import { productBoundaries } from "@slotbench/lint/product-boundaries";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 import {
@@ -93,6 +94,7 @@ function importRules(owner) {
 
 export default defineConfig([
   { ignores: ["dist/**", "playwright-report/**", "test-results/**"] },
+  productBoundaries("emotiona"),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [

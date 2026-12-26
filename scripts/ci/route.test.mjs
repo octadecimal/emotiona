@@ -59,7 +59,7 @@ function repository(t) {
 const tags = ['product:emotiona'];
 const workspace = {
   'emotiona-api': { root: 'apps/emotiona/api', tags, dependents: ['emotiona-studio'], inputs: ['Cargo.toml', 'Cargo.lock', 'docs/emotiona/reel-strips/'] },
-  'emotiona-consumer': { root: 'libs/emotiona/consumer', tags, dependents: ['emotiona-studio'] },
+  'emotiona-consumer': { root: 'libs/shared/emotiona-consumer', tags: ['product:shared'], dependents: ['emotiona-studio'] },
   'emotiona-studio': { root: 'apps/emotiona/studio', tags, dependents: [] },
   'mechanaria-tools': { root: 'libs/mechanaria/tools', tags: ['product:mechanaria'], dependents: [] },
   site: { root: 'apps/site', tags: ['product:site'], dependents: [], inputs: ['pnpm-lock.yaml'] },
@@ -79,7 +79,7 @@ const manifest = { 'apps/emotiona/api/Cargo.toml': '[package]\n' };
 const jobsOf = ({ route }) => jobNames.filter((job) => route.jobs[job]).sort();
 const studioJobs = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rustJobs = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = ['site', 'mechanaria', ...rustJobs, 'deploy_checks'];
+const everything = ['site', 'mechanaria', ...rustJobs, 'deploy_checks', 'other_projects'];
 // The parts of the workspace job, as `part: projects | tasks`.
 const partsOf = ({ parts }) => parts.map(({ name, projects, tasks }) => `${name}: ${projects} | ${tasks.join()}`);
 
@@ -149,7 +149,7 @@ test('each changed path starts its jobs, and a rename counts both names', async 
     'README.md': 'initial\n',
     'apps/emotiona/studio/src/main.tsx': 'export const app = 1;\n',
     'apps/emotiona/studio/src/a.ts': 'export const a = 1;\n',
-    'libs/emotiona/consumer/src/index.ts': 'export const sdk = 1;\n',
+    'libs/shared/emotiona-consumer/src/index.ts': 'export const sdk = 1;\n',
     'apps/emotiona/api/src/lib.rs': 'pub fn api() {}\n',
     'deploy/ci/helper.sh': 'echo deploy\n',
     'scripts/release/helper.sh': 'echo release\n',
@@ -184,8 +184,8 @@ test('each changed path starts its jobs, and a rename counts both names', async 
       ...documents, 'apps/emotiona/studio/src/main.tsx': 'export const app = 2;\n', 'apps/emotiona/studio/public/icon.png': 'png\n',
     }, studioJobs, false],
     ['the consumer SDK', {
-      'libs/emotiona/consumer/src/index.ts': 'export const sdk = 2;\n', 'libs/emotiona/consumer/README.md': '# sdk\n',
-    }, studioJobs, false],
+      'libs/shared/emotiona-consumer/src/index.ts': 'export const sdk = 2;\n', 'libs/shared/emotiona-consumer/README.md': '# sdk\n',
+    }, [...studioJobs, 'other_projects'], false],
     ['deploy', { 'deploy/vps/install.sh': 'echo install\n' }, ['deploy_checks'], false],
     ['release scripts', { 'scripts/release/build.sh': 'echo build\n' }, ['release'], false],
     ['a crate', { 'apps/emotiona/api/src/lib.rs': 'pub fn api() -> u32 { 1 }\n' }, rustJobs, true],
@@ -544,14 +544,14 @@ test('a push to main skips Rust only when no Rust project differs from a confirm
   const skips = async (reference, name) => {
     const { route } = await main.decide();
     assert.deepEqual([route.rust, route.rustReference], [false, reference], name);
-    assert.equal(route.projects.workspace, 'emotiona-consumer,emotiona-studio', name);
+    assert.equal(route.projects.workspace, 'emotiona-studio', name);
     assert.deepEqual(route.parts.map((part) => part.name), ['web'], name);
     for (const job of ['workspace', 'browser_api', 'browser', 'release', 'deploy_checks']) assert.equal(route.jobs[job], true, `${name}: ${job}`);
   };
   const runsRust = async (name, env) => {
     const { route } = await main.decide(env);
     assert.deepEqual([route.rust, route.rustReference], [true, ''], name);
-    assert.equal(route.projects.workspace, 'emotiona-api,emotiona-consumer,emotiona-studio', name);
+    assert.equal(route.projects.workspace, 'emotiona-api,emotiona-studio', name);
     assert.deepEqual(route.parts.map((part) => part.name), ['rust-apps', 'web'], name);
     assert.equal(route.jobs.release, true, name);
   };
@@ -599,7 +599,7 @@ test('a push to main skips Rust only when no Rust project differs from a confirm
   main.live = base;
   main.runs = confirmedRuns;
   commit({
-    'deploy/ci/a.sh': 'a\n', 'scripts/release/a.sh': 'a\n', 'libs/emotiona/consumer/src/a.ts': 'a\n', 'docs/a.svg': 'a\n',
+    'deploy/ci/a.sh': 'a\n', 'scripts/release/a.sh': 'a\n', 'libs/shared/emotiona-consumer/src/a.ts': 'a\n', 'docs/a.svg': 'a\n',
     'README.md': 'docs\n', 'apps/site/src/index.ts': 'site\n',
   });
   await skips(base, 'every area without Rust, the site included');
@@ -741,9 +741,9 @@ test('with the version rule on, only a counted push releases, and documents keep
   assert.equal(check(counted).status, 0);
   assert.match(check(counted, { version: 'uncounted' }).stderr, /this commit is counted/);
   assert.match(check(route).stderr, /this commit is counted/);
-  // A real route with one part dropped, or with a project taken out of a part.
+  // A real route with one part dropped, or with another project in one's place.
   assert.match(check(counted, { parts: counted.parts.slice(1) }).stderr, /parts miss the project "emotiona-api"/);
-  const withoutStudio = counted.parts.map((part) => ({ ...part, projects: part.projects.replace(',emotiona-studio', '') }));
+  const withoutStudio = counted.parts.map((part) => ({ ...part, projects: part.projects.replace('emotiona-studio', 'chat-scripts') }));
   assert.match(check(counted, { parts: withoutStudio }).stderr, /parts miss the project "emotiona-studio"/);
   git('checkout', '-q', 'main');
 

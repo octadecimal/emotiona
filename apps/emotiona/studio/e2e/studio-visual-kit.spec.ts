@@ -16,7 +16,7 @@ import {
   projectRoundTimeline,
   verifyArchive,
   type VerifiedRunArchive,
-} from "../../../../libs/emotiona/consumer/src/index";
+} from "../../../../libs/shared/emotiona-consumer/src/index";
 import {
   closePhonePanelSheet,
   isPhoneViewport,
