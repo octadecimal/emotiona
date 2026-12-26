@@ -54,7 +54,7 @@
       "with": {
         "outcome": {
           "type": "text",
-          "about": "One of new, repeated and busy. Busy means that another round of the session is not closed, and carries nothing else."
+          "about": "One of new, repeated, other-bet and busy. Other-bet means that the request was sent before with another bet, and busy that another round of the session is not closed. These two carry nothing else."
         },
         "round": { "type": "text", "optional": true },
         "debit": {

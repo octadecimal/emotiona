@@ -11,11 +11,16 @@
   "dependencies": {
     "mechanaria-engine-backend": "workspace:*",
     "mechanaria-engine-core": "workspace:*",
+    "mechanaria-play-money-operator-backend": "workspace:*",
     "mechanaria-pocket-lines": "workspace:*",
+    "mechanaria-round-picker-backend": "workspace:*",
     "mechanaria-round-store-backend": "workspace:*",
-    "mechanaria-wallet-backend": "workspace:*"
+    "mechanaria-session-backend": "workspace:*",
+    "mechanaria-wallet-backend": "workspace:*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@emotiona/consumer": "workspace:*",
     "@types/node": "24.19.5",
     "eslint": "10.17.0",
     "mechanaria-tools": "workspace:*",

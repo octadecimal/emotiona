@@ -1,55 +1,31 @@
 {
   "name": "http",
-  "about": "Receives the requests of players and sends the answers.",
+  "about": "Brings in one request of a player and takes its answer. Each request has a graph of its own.",
   "triggers": {
     "answer": {
       "with": {
-        "call": {
-          "type": "text"
-        },
         "body": {
-          "type": "data"
+          "type": "data",
+          "about": "The message that answers it, which can be an error."
         }
       },
       "finishes": "answered"
     }
   },
   "events": {
-    "answered": {
-      "with": {
-        "call": {
-          "type": "text"
-        }
-      }
-    },
-    "started": {
-      "about": "The server is up, and takes no requests yet."
-    },
+    "answered": {},
     "sessionRequested": {
-      "with": {
-        "call": {
-          "type": "text"
-        },
-        "session": {
-          "type": "text",
-          "optional": true
-        }
-      }
+      "about": "Start a session, or resume the one that is named.",
+      "with": { "id": { "type": "text", "optional": true } }
     },
     "spinRequested": {
       "with": {
-        "call": {
-          "type": "text"
-        },
-        "session": {
-          "type": "text"
-        },
+        "id": { "type": "text", "about": "The id of the session." },
         "request": {
-          "type": "text"
+          "type": "text",
+          "about": "The client makes a new one for each spin."
         },
-        "bet": {
-          "type": "money"
-        }
+        "bet": { "type": "money" }
       }
     }
   }

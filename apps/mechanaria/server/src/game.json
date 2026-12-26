@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "title": "Pocket Lines",
+  "math": {
+    "identity": "07caecdd512b8b3d85885f188e57e33252b5d0df7afe79c3aa1c1d75a04b5129"
+  },
+  "scenes": {},
+  "stage": [],
+  "frontend": {},
+  "backend": {
+    "children": {
+      "operator": {
+        "library": "mechanaria-play-money-operator-backend",
+        "version": "0.1.0"
+      }
+    }
+  }
+}

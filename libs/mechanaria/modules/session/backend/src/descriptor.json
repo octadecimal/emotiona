@@ -1,0 +1,129 @@
+{
+  "name": "mechanaria-session-backend",
+  "version": "0.1.0",
+  "title": "Session",
+  "about": "Starts a session, or resumes one by its id, and holds the rules of play.",
+  "settings": {
+    "currency": {
+      "type": "text",
+      "title": "Currency",
+      "about": "For new sessions. A session keeps the one that it started with.",
+      "default": "EUR"
+    },
+    "language": { "type": "text", "title": "Language", "default": "en" },
+    "startBalance": {
+      "type": "money",
+      "title": "Starting balance",
+      "default": "100000"
+    },
+    "betLevels": {
+      "type": "text",
+      "title": "Bet levels",
+      "about": "In whole minor units, lowest first, with a space between them.",
+      "default": "100 200 500 1000"
+    },
+    "minimumSpinMs": {
+      "type": "number",
+      "title": "Least time for a spin",
+      "about": "The client keeps to it.",
+      "default": 0,
+      "unit": "ms",
+      "min": 0
+    },
+    "autoplay": {
+      "type": "boolean",
+      "title": "Autoplay is allowed",
+      "default": false
+    },
+    "turbo": {
+      "type": "boolean",
+      "title": "Turbo is allowed",
+      "default": false
+    }
+  },
+  "triggers": {
+    "start": {
+      "about": "Starts a new session, or finds the one that is named.",
+      "with": { "id": { "type": "text", "optional": true } },
+      "finishes": "started"
+    },
+    "find": {
+      "with": { "id": { "type": "text" } },
+      "finishes": "found"
+    },
+    "checkBet": {
+      "with": { "bet": { "type": "money" } },
+      "finishes": "betChecked"
+    },
+    "describe": {
+      "about": "Puts together what the player is told about the session.",
+      "with": {
+        "id": { "type": "text" },
+        "balance": { "type": "money" },
+        "lastRound": {
+          "type": "data",
+          "about": "The round answer of its last round.",
+          "optional": true
+        }
+      },
+      "finishes": "described"
+    }
+  },
+  "events": {
+    "started": {
+      "with": {
+        "outcome": {
+          "type": "text",
+          "about": "One of new, resumed and unknown. Unknown carries nothing else."
+        },
+        "id": {
+          "type": "text",
+          "about": "Only for the player. Whoever has it can play with the session's money.",
+          "optional": true
+        },
+        "session": {
+          "type": "text",
+          "about": "The fingerprint of the id. Everything else gets this in its place.",
+          "optional": true
+        },
+        "credit": {
+          "type": "text",
+          "about": "The id for paying in the starting balance. Only when new.",
+          "optional": true
+        },
+        "startBalance": {
+          "type": "money",
+          "about": "Only when new.",
+          "optional": true
+        }
+      }
+    },
+    "found": {
+      "with": {
+        "known": { "type": "boolean" },
+        "session": {
+          "type": "text",
+          "about": "The fingerprint of the id. Only when known.",
+          "optional": true
+        }
+      }
+    },
+    "betChecked": {
+      "with": {
+        "allowed": {
+          "type": "boolean",
+          "about": "Whether it is one of the levels."
+        }
+      }
+    },
+    "described": {
+      "with": { "answer": { "type": "data", "about": "The session message." } }
+    }
+  },
+  "reads": {
+    "rules": {
+      "about": "The bet levels, the least time for a spin, and whether autoplay and turbo are allowed.",
+      "gives": "data"
+    }
+  }
+}

@@ -1,1 +1,6 @@
-export { registry } from "./registry.ts";
+export { registryFor } from "./registry.ts";
+export {
+  startServer,
+  type RunningServer,
+  type ServerOptions,
+} from "./start.ts";

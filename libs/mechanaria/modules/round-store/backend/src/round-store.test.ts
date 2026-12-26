@@ -259,7 +259,8 @@ describe("a request", () => {
 
   it("cannot be repeated with another bet", async () => {
     await open();
-    await expect(open({ bet: "500" })).rejects.toThrow("another bet");
+    expect(await open({ bet: "500" })).toEqual({ outcome: "other-bet" });
+    expect(storage.system.records()).toHaveLength(1);
   });
 
   it("waits until the session's other round is closed", async () => {

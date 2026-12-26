@@ -51,9 +51,7 @@ export function createRoundStore(
             .pick({ requestId: true, bet: true })
             .parse({ requestId: data["request"], bet: data["bet"] });
           const before = rounds.asked(session, request);
-          if (before && before.bet !== bet) {
-            throw new Error(`"${request}" was sent with another bet.`);
-          }
+          if (before && before.bet !== bet) return { outcome: "other-bet" };
           if (before) return found("repeated", before);
           if (isOpen(rounds.last(session))) return { outcome: "busy" };
           return found(
