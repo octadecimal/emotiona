@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from '@node-rs/argon2';
 import { expect, test } from '@playwright/test';
-import { ConceptApproval, ConceptState, JobSnapshot, StartedConcept, BuiltScene } from '../../../../libs/scenaria/contracts/index.ts';
+import { SceneBody } from '../response.ts';
+import { ConceptApproval, ConceptState, JobSnapshot, StartedConcept } from '../../../../libs/scenaria/contracts/index.ts';
 import { appMigrations } from '../../../../libs/scenaria/migrations/index.ts';
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../../libs/scenaria/projects/index.ts';
@@ -57,14 +58,13 @@ test('packaged API and worker route creative jobs against the loopback provider 
 
   let api = launch('api', env);
   const worker = launch('worker', env);
-  await using _processes = {
-    async [Symbol.asyncDispose]() {
-      wire.releasePlate();
-      const stopped = await Promise.allSettled([worker.stop(), api.stop()]);
-      const failures = stopped.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
-      if (failures.length) throw new AggregateError(failures, 'Packaged processes failed to shut down');
-    },
-  };
+  await using processes = new AsyncDisposableStack();
+  processes.defer(async () => {
+    wire.releasePlate();
+    const stopped = await Promise.allSettled([worker.stop(), api.stop()]);
+    const failures = stopped.flatMap((result): unknown[] => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'Packaged processes failed to shut down');
+  });
   let csrf = '', cookie = '';
   const apiReady = () => expect.poll(async () =>
     (await fetch(local + '/session').catch(() => undefined))?.status, { timeout: 10_000 }).toBe(200);
@@ -74,8 +74,8 @@ test('packaged API and worker route creative jobs against the loopback provider 
       ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(10_000) });
     expect(response.ok, path + ' returned ' + response.status).toBe(true);
     if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie')!.split(';')[0]!;
-    const body = await response.json();
-    if (typeof body.csrfToken === 'string') csrf = body.csrfToken;
+    const body: unknown = await response.json();
+    if (body && typeof body === 'object' && 'csrfToken' in body && typeof body.csrfToken === 'string') csrf = body.csrfToken;
     return body;
   }
   await apiReady();
@@ -108,7 +108,7 @@ test('packaged API and worker route creative jobs against the loopback provider 
     wire.releasePlate();
   }
   await expect.poll(buildState, { timeout: 30_000 }).toBe('completed');
-  const { hierarchy, revisionId } = BuiltScene.parse((await request(path + '/scene')).scene);
+  const { hierarchy, revisionId } = SceneBody.parse(await request(path + '/scene')).scene;
   const selected = hierarchy.elements.find(el => el.kind === 'prop' && el.id === 'left');
   expect(selected?.kind).toBe('prop');
   if (selected?.kind !== 'prop') throw new Error('Expected the first built prop');

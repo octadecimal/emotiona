@@ -12,6 +12,8 @@ import { SceneIdentity } from '../../../libs/scenaria/contracts/index.ts';
 import { createProject, credentials, listProjects } from '../../../libs/scenaria/projects/index.ts';
 import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import 'tsx/esm';
+import { Session } from '../studio/home/http.ts';
+import { bodyOf, SessionToken, ProjectBody } from './response.ts';
 
 // Only the Nest adapter needs decorator compilation during source tests.
 const { createApi } = await import('../api/http.ts');
@@ -47,7 +49,7 @@ async function withStartupWriter(path: string, run: () => Promise<void> | void) 
   }
 }
 
-test('API startup retries migration on a current database held by a four-second writer', async t => {
+void test('API startup retries migration on a current database held by a four-second writer', async t => {
   const { db, path } = temporaryDatabase(t);
   db.migrate(appMigrations);
   const migrations = t.mock.method(db, 'migrate');
@@ -62,7 +64,7 @@ test('API startup retries migration on a current database held by a four-second 
   });
 });
 
-test('API startup bounds extended BUSY retries and propagates other failures immediately', async t => {
+void test('API startup bounds extended BUSY retries and propagates other failures immediately', async t => {
   const { db } = temporaryDatabase(t);
   for (const [errcode, expected] of [[261, 4], [6, 1]] as const) {
     const failure = Object.assign(new Error('SQLite startup error'), { errcode });
@@ -77,7 +79,7 @@ test('API startup bounds extended BUSY retries and propagates other failures imm
 });
 
 for (const stage of ['first WAL conversion', 'migration']) {
-  test('CLI startup waits for a competing writer during ' + stage, async t => {
+  void test('CLI startup waits for a competing writer during ' + stage, async t => {
     const { path } = temporaryDatabase(t);
     // Start with the default journal for the first conversion. The fixture
     // has already enabled WAL on the other file.
@@ -96,7 +98,7 @@ for (const stage of ['first WAL conversion', 'migration']) {
   });
 }
 
-test('CLI provisions independent accounts without replacing an existing password', t => {
+void test('CLI provisions independent accounts without replacing an existing password', t => {
   const { db, path } = temporaryDatabase(t);
   assert.notEqual(provision(path, 'Ada', 'test').status, 0);
   for (const name of ['Ada', 'Bo']) assert.equal(provision(path, name).status, 0);
@@ -112,7 +114,7 @@ test('CLI provisions independent accounts without replacing an existing password
   assert.equal(db.read(tx => credentials(tx, '  AdA  '))?.id, ada.id);
 });
 
-test('creation joins the caller transaction and persists a replay after reopening', t => {
+void test('creation joins the caller transaction and persists a replay after reopening', t => {
   const { db, path } = temporaryDatabase(t);
   const result = provision(path, 'Ada');
   assert.equal(result.status, 0);
@@ -141,14 +143,14 @@ async function fixture(t: TestContext) {
   t.after(() => app.close());
   const guest = await app.inject('/session');
   assert.equal(guest.statusCode, 200);
-  assert.equal(guest.json().account, null);
+  assert.equal(bodyOf(guest, Session).account, null);
   assert.equal(provision(path, 'Ada').status, 0);
   assert.equal(provision(path, 'Bo').status, 0);
 
   function sessionHeaders(response: typeof guest) {
     const cookie = response.headers['set-cookie'];
     assert.equal(typeof cookie, 'string');
-    return { origin, cookie: String(cookie).split(';')[0]!, 'x-csrf-token': String(response.json().csrfToken) };
+    return { origin, cookie: String(cookie).split(';')[0]!, 'x-csrf-token': String(bodyOf(response, SessionToken).csrfToken) };
   }
   const anonymous = sessionHeaders(guest);
   async function login(username: string, previous = anonymous) {
@@ -165,7 +167,7 @@ async function fixture(t: TestContext) {
   return { db, path, app, login, anonymous, sessionHeaders };
 }
 
-test('creates exactly one scene per request per owner and hides guessed projects', async t => {
+void test('creates exactly one scene per request per owner and hides guessed projects', async t => {
   const { app, login } = await fixture(t);
   const ada = (await login('ada')).headers;
   const bo = (await login('bo')).headers;
@@ -174,13 +176,13 @@ test('creates exactly one scene per request per owner and hides guessed projects
   const first = await create(ada);
   assert.equal(first.statusCode, 201);
   const { projectId, sceneId } = SceneIdentity.parse({
-    projectId: first.json().projectId, sceneId: first.json().sceneId,
+    projectId: bodyOf(first, ProjectBody).projectId, sceneId: bodyOf(first, ProjectBody).sceneId,
   });
   assert.notEqual(projectId, sceneId);
   assert.deepEqual((await create(ada)).json(), first.json());
   assert.equal((await create(ada, { ...command, name: 'Changed' })).statusCode, 409);
   const second = await create(ada, { name: 'Forest', requestId: 'two' });
-  assert.notEqual(second.json().sceneId, sceneId);
+  assert.notEqual(bodyOf(second, ProjectBody).sceneId, sceneId);
   const list = (headers: typeof ada) => app.inject({ url: '/projects', headers });
   assert.deepEqual((await list(ada)).json(), [second.json(), first.json()]);
   assert.deepEqual((await list(bo)).json(), []);
@@ -189,7 +191,7 @@ test('creates exactly one scene per request per owner and hides guessed projects
   const hidden = await app.inject({ url, headers: bo });
   assert.equal(hidden.statusCode, 404);
   assert.equal(hidden.body, (await app.inject({ url: '/projects/absent', headers: bo })).body);
-  assert.notEqual((await create(bo)).json().projectId, projectId);
+  assert.notEqual(bodyOf(await create(bo), ProjectBody).projectId, projectId);
   const forged = await app.inject({
     method: 'POST', url: '/projects', headers: bo, payload: { ...command, ownerId: 'ada' },
   });
@@ -199,7 +201,7 @@ test('creates exactly one scene per request per owner and hides guessed projects
   assert.equal((await app.inject({ method: 'POST', url: '/register', headers: bo })).statusCode, 404);
 });
 
-test('rejects forged writes, invalidates logout immediately and enforces server expiry', async t => {
+void test('rejects forged writes, invalidates logout immediately and enforces server expiry', async t => {
   const { db, app, login, anonymous } = await fixture(t);
   const forged = { ...anonymous, origin: 'https://foreign.example' };
   assert.equal((await app.inject({
@@ -233,7 +235,7 @@ test('rejects forged writes, invalidates logout immediately and enforces server 
   assert.equal((await app.inject({ url: '/projects', headers: next.headers })).statusCode, 401);
 });
 
-test('a guest cannot make project creation compete for the writer lock', async t => {
+void test('a guest cannot make project creation compete for the writer lock', async t => {
   const { app, anonymous, path } = await fixture(t);
   const writer = new DatabaseSync(path);
   try {
@@ -247,7 +249,7 @@ test('a guest cannot make project creation compete for the writer lock', async t
   }
 });
 
-test('repeated logout leaves the old session unauthorized without taking the writer lock', async t => {
+void test('repeated logout leaves the old session unauthorized without taking the writer lock', async t => {
   const { app, login, path } = await fixture(t);
   const { headers } = await login('ada');
   const logout = () => app.inject({ method: 'DELETE', url: '/session', headers });
@@ -263,7 +265,7 @@ test('repeated logout leaves the old session unauthorized without taking the wri
   }
 });
 
-test('a delayed logout cannot clear cookies from a newer sign-in', async t => {
+void test('a delayed logout cannot clear cookies from a newer sign-in', async t => {
   const { app, db, login, anonymous } = await fixture(t);
   for (const state of ['live', 'revoked', 'expired', 'guest']) {
     await t.test(state, async () => {
@@ -289,12 +291,12 @@ test('a delayed logout cannot clear cookies from a newer sign-in', async t => {
   }
 });
 
-test('a late anonymous session response cannot replace a newer sign-in or authorize its writes', async t => {
+void test('a late anonymous session response cannot replace a newer sign-in or authorize its writes', async t => {
   const { app, login, anonymous, sessionHeaders } = await fixture(t);
   const { headers: first } = await login('ada');
   const { headers: second, response } = await login('bo', first);
   const late = await app.inject({ url: '/session', headers: first });
-  assert.equal(late.json().account, null);
+  assert.equal(bodyOf(late, Session).account, null);
   const recovered = sessionHeaders(late);
   for (const guest of [recovered, anonymous]) {
     // Apply the late Set-Cookie to a browser that already received the second sign-in.
@@ -310,14 +312,14 @@ test('a late anonymous session response cannot replace a newer sign-in or author
   }
 });
 
-test('guest, logged-out and expired sessions cannot open or submit projects, even invalid ones', async t => {
+void test('guest, logged-out and expired sessions cannot open or submit projects, even invalid ones', async t => {
   const { app, anonymous, db, login } = await fixture(t);
   const { headers: loggedOut } = await login('ada');
   const project = await app.inject({
     method: 'POST', url: '/projects', headers: loggedOut, payload: command,
   });
   assert.equal(project.statusCode, 201);
-  const url = '/projects/' + project.json().projectId;
+  const url = '/projects/' + bodyOf(project, ProjectBody).projectId;
   assert.equal((await app.inject({ method: 'DELETE', url: '/session', headers: loggedOut })).statusCode, 204);
   const { headers: expired } = await login('ada');
   db.write(tx => tx.run('UPDATE sessions SET expires_at = 0'));
@@ -330,17 +332,17 @@ test('guest, logged-out and expired sessions cannot open or submit projects, eve
   }
 });
 
-test('signing in again revokes the old cookie and stale sessions get fresh anonymous credentials', async t => {
+void test('signing in again revokes the old cookie and stale sessions get fresh anonymous credentials', async t => {
   const { app, db, login, sessionHeaders } = await fixture(t);
   const { headers: revoked } = await login('  AdA ');
   const { headers: active } = await login('bo', revoked);
   assert.equal((await app.inject({ url: '/projects', headers: revoked })).statusCode, 401);
-  assert.equal((await app.inject({ url: '/session', headers: active })).json().account.username, 'bo');
+  assert.equal(bodyOf(await app.inject({ url: '/session', headers: active }), Session).account?.username, 'bo');
   db.write(tx => tx.run('UPDATE sessions SET expires_at = 0'));
   for (const headers of [revoked, active]) {
     const guest = await app.inject({ url: '/session', headers });
-    assert.equal(guest.json().account, null);
-    assert.notEqual(guest.json().csrfToken, headers['x-csrf-token']);
+    assert.equal(bodyOf(guest, Session).account, null);
+    assert.notEqual(bodyOf(guest, SessionToken).csrfToken, headers['x-csrf-token']);
     const fresh = sessionHeaders(guest);
     assert.notEqual(fresh.cookie, headers.cookie);
     assert.deepEqual((await app.inject({ url: '/session', headers: fresh })).json(), guest.json());
@@ -355,7 +357,7 @@ test('signing in again revokes the old cookie and stale sessions get fresh anony
   }
 });
 
-test('invalid sign-ins hide membership and count equivalent usernames together', async t => {
+void test('invalid sign-ins hide membership and count equivalent usernames together', async t => {
   const { app, anonymous } = await fixture(t);
   const attempt = (username: string) => app.inject({
     method: 'POST', url: '/session', headers: anonymous, payload: { username, password: 'wrong' },
@@ -367,7 +369,7 @@ test('invalid sign-ins hide membership and count equivalent usernames together',
   assert.equal((await attempt('ada')).statusCode, 429);
 });
 
-test('the sign-in peer limit ignores untrusted forwarded addresses across distinct names', async t => {
+void test('the sign-in peer limit ignores untrusted forwarded addresses across distinct names', async t => {
   const { app, anonymous } = await fixture(t);
   const attempt = (n: number, remoteAddress: string) => app.inject({
     method: 'POST', url: '/session', remoteAddress,
@@ -379,7 +381,7 @@ test('the sign-in peer limit ignores untrusted forwarded addresses across distin
   assert.equal((await attempt(31, '198.51.100.2')).statusCode, 401);
 });
 
-test('old scenerra session cookies are treated as signed out', async t => {
+void test('old scenerra session cookies are treated as signed out', async t => {
   const { app, login, anonymous } = await fixture(t);
   const { headers } = await login('ada');
   assert.match(anonymous.cookie, /^__Host-scenaria-guest=/);
@@ -388,7 +390,7 @@ test('old scenerra session cookies are treated as signed out', async t => {
   const oldGuestCookie = anonymous.cookie.replace(/^__Host-scenaria-guest=/, '__Host-scenerra-guest=');
   const session = await app.inject({ url: '/session', headers: { cookie: oldSessionCookie } });
   assert.equal(session.statusCode, 200);
-  assert.equal(session.json().account, null);
+  assert.equal(bodyOf(session, Session).account, null);
   assert.equal((await app.inject({ url: '/projects', headers: { cookie: oldSessionCookie } })).statusCode, 401);
   const forgedWithOldGuest = await app.inject({
     method: 'POST', url: '/session',

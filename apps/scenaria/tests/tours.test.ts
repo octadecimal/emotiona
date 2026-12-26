@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { z } from 'zod';
-import type { Candidate } from '../studio/live/inspection.tsx';
+import { Candidate as candidate } from '../studio/live/candidate.ts';
 import { corner, strip } from '../studio/tours/cutout-steps.ts';
 import { cutoutSample, roughLantern } from '../studio/tours/cutout.ts';
 import { drawSample, widerUrn } from '../studio/tours/draw.ts';
@@ -15,10 +14,8 @@ import { Rejected } from '../studio/scene/revisions.ts';
 import { basePicture } from '../studio/live/cutout.ts';
 import { outlineBounds, redraw, shapeRoom } from '../../../libs/scenaria/shapes/index.ts';
 import { harborScene } from '../studio/tours/saffron-quay.ts';
-import type { ShapeOp } from '../../../libs/scenaria/contracts/index.ts';
+import { ShapeDrawing, type ShapeOp } from '../../../libs/scenaria/contracts/index.ts';
 
-// The browser test reads candidates through the editor's own schema.
-const candidate = z.unknown() as z.ZodType<Candidate>;
 const bronze = new Uint8Array(218 * 220 * 4).fill(1);
 const input = redesignSample(new Map([['comparison-2-flux-control-result', bronze]]));
 const shape = { kind: 'shape', prompt: 'Give the urn a wider base', drawing: { room: { x: 0, y: 0, width: 40, height: 40 },
@@ -53,7 +50,7 @@ async function made(t: TestContext, sample: Sample) {
   return () => sample.document.read('/candidates/' + id + '-result', candidate);
 }
 
-test('a sample saves edits like a project and leaves its input and other samples alone', async t => {
+void test('a sample saves edits like a project and leaves its input and other samples alone', async t => {
   const [first, second] = [open(t), open(t)];
   await ready(t, first);
   const before = structuredClone(input.scene);
@@ -65,7 +62,7 @@ test('a sample saves edits like a project and leaves its input and other samples
   first.controller.step('undo');
   await ready(t, first);
   assert.deepEqual(first.controller.scene.layouts, before.layouts);
-  const drawing = { variantId: 'urn-1', prompt: shape.prompt, drawing: structuredClone(shape.drawing) as never };
+  const drawing = { variantId: 'urn-1', prompt: shape.prompt, drawing: ShapeDrawing.parse(shape.drawing) };
   assert.equal(first.document.drawings.keep('urn', drawing), true);
   assert.equal(first.document.drawings.saved('urn'), drawing);
   assert.equal(second.document.drawings.saved('urn'), undefined);
@@ -84,7 +81,7 @@ const lockOf = (sample: Sample, id: string) => sample.controller.scene.hierarchy
 const listed = async (sample: Sample) => (await sample.document.session.api.list());
 const reviewOf = (sample: Sample, id = 'opening') => sample.document.session.api.compare(id);
 
-test('the history sample lists its snapshot, restores it and keeps every lock', async t => {
+void test('the history sample lists its snapshot, restores it and keeps every lock', async t => {
   const questions: string[] = [];
   const sample = open(t, { ...pixels(), confirm: question => { questions.push(question); return true; } });
   await ready(t, sample);
@@ -106,7 +103,7 @@ test('the history sample lists its snapshot, restores it and keeps every lock', 
   assert.deepEqual((await reviewOf(sample)).changes, []);
 });
 
-test('the history sample refuses a restore that would move something locked, or that isn’t confirmed', async t => {
+void test('the history sample refuses a restore that would move something locked, or that isn’t confirmed', async t => {
   let answer = false;
   const sample = open(t, { ...pixels(), confirm: () => answer });
   await ready(t, sample);
@@ -122,7 +119,7 @@ test('the history sample refuses a restore that would move something locked, or 
   assert.deepEqual(at(sample, 'urn'), { x: 1120, y: 750 });
 });
 
-test('the history sample saves a snapshot and groups manual edits as the server does', async t => {
+void test('the history sample saves a snapshot and groups manual edits as the server does', async t => {
   const sample = open(t, pixels());
   await ready(t, sample);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
@@ -148,7 +145,7 @@ test('the history sample saves a snapshot and groups manual edits as the server 
   assert.ok((await reviewOf(sample)).changes!.some(({ edit }) => edit.type === 'SelectVariant'));
 });
 
-test('one job runs at a time, reports its progress and leaves a result of its own', async t => {
+void test('one job runs at a time, reports its progress and leaves a result of its own', async t => {
   const sample = open(t);
   const seen = new Set<string>();
   let most = 0;
@@ -169,7 +166,7 @@ test('one job runs at a time, reports its progress and leaves a result of its ow
     variantId: 'urn-1', revisionId: 'v1', change: { kind: 'prompt', prompt: 'Make it bronze' } } })).id, first.id);
 });
 
-test('pausing, cancelling and closing stop a job, and the next one starts', async t => {
+void test('pausing, cancelling and closing stop a job, and the next one starts', async t => {
   const held = Promise.withResolvers<undefined>();
   let asked = 0;
   const sample = open(t, { result: () => { asked++; return held.promise; } });
@@ -186,7 +183,7 @@ test('pausing, cancelling and closing stop a job, and the next one starts', asyn
   assert.deepEqual([job(sample, first.id).state, job(sample, second.id).state], ['cancelled', 'running']);
 });
 
-test('a request the tour has no result for ends honestly, and a stale one is refused', async t => {
+void test('a request the tour has no result for ends honestly, and a stale one is refused', async t => {
   const sample = open(t);
   await ready(t, sample);
   for (const [change, elementId] of [[shape, 'urn'], [undefined, 'left']] as const) {
@@ -203,7 +200,7 @@ test('a request the tour has no result for ends honestly, and a stale one is ref
   await assert.rejects(sample.document.read('/candidates/unknown', candidate), Rejected);
 });
 
-test('applying a result asks about a lock, keeps the artist’s pivot and refuses an outdated comparison', async t => {
+void test('applying a result asks about a lock, keeps the artist’s pivot and refuses an outdated comparison', async t => {
   let answer = false;
   const questions: string[] = [];
   const sample = open(t, { confirm: question => { questions.push(question); return answer; } });
@@ -238,7 +235,7 @@ test('applying a result asks about a lock, keeps the artist’s pivot and refuse
   assert.equal(sample.controller.scene.variants.filter(variant => variant.id === live(sample)).length, 1);
 });
 
-test('a result the tour starts with opens and applies like one made in the sample', async t => {
+void test('a result the tour starts with opens and applies like one made in the sample', async t => {
   const sample = open(t, { jobs: [...input.jobs, earlier] });
   await ready(t, sample);
   const { result } = job(sample, 'earlier');
@@ -262,20 +259,18 @@ test('a result the tour starts with opens and applies like one made in the sampl
   assert.notEqual(next.artwork.variant.id, 'earlier-result');
 });
 
-// Checked by the type checker: each line below must be an error.
-test('a tour can start only with finished jobs, and a finished result must bring its artwork', () => {
-  const jobs: SampleJob[] = [
-    // @ts-expect-error A queued job has no request to work on.
+void test('a tour can start only with finished jobs, and a finished result must bring its artwork', () => {
+  const jobs = [
     { ...finished, id: 'queued', state: 'queued', result: null },
-    // @ts-expect-error A paused job could be resumed, with no request to work on.
     { ...finished, id: 'paused', state: 'paused', result: null },
-    // @ts-expect-error A candidate without its artwork could not be opened.
     { ...finished, id: 'bare', result: { kind: 'candidate', elementId: 'urn', variantId: 'bare-result' } },
-  ];
+  ] as const;
+  const invalid: Extract<(typeof jobs)[number], SampleJob> extends never ? true : never = true;
+  assert.ok(invalid);
   assert.equal(jobs.length, 3);
 });
 
-test('asking to rebuild a flagged element ends honestly, and once for the same request', async t => {
+void test('asking to rebuild a flagged element ends honestly, and once for the same request', async t => {
   const sample = open(t);
   const command = { kind: 'retryElement', requestId: 'rebuild', issueId: 'issue', elementId: 'frame' };
   const { id, state } = await sample.document.send('/jobs/build/control', command);
@@ -317,7 +312,7 @@ const stretched: ShapeOp = { tool: 'stretch', box: base, width: 260 };
 const brushed: ShapeOp = { tool: 'brush', color: '#ff0000', size: 12, points: [{ x: base.x + 170, y: 700 }, { x: base.x + 215, y: 720 }] };
 
 for (const [name, ops] of [['the base stretched', [stretched]], ['something else', [brushed]]] as const) {
-  test('in the drawing tour, the result of ' + name + ' is that drawing, and can be drawn on again', async t => {
+  void test('in the drawing tour, the result of ' + name + ' is that drawing, and can be drawn on again', async t => {
     const pictures = quay();
     const before = structuredClone(pictures);
     const sample = open(t, drawSample(pictures));
@@ -360,14 +355,14 @@ for (const [name, ops] of [['the base stretched', [stretched]], ['something else
   });
 }
 
-test('the drawing tour’s opening card shows the base wider than the urn', () => {
+void test('the drawing tour’s opening card shows the base wider than the urn', () => {
   const { width, height, rgba } = widerUrn(quay());
   const alpha = Uint8Array.from({ length: width * height }, (_, i) => rgba[i * 4 + 3]!);
   assert.deepEqual({ width, height }, { width: room.width, height: room.height });
   assert.ok(outlineBounds(alpha, { width, height })!.width > 178 * 1.2);
 });
 
-test('the lantern is cut badly just where the tour marks it, and nowhere else', () => {
+void test('the lantern is cut badly just where the tour marks it, and nowhere else', () => {
   const pictures = quay();
   const before = structuredClone(pictures);
   const { width, height, rgba } = roughLantern(pictures);
@@ -396,7 +391,7 @@ test('the lantern is cut badly just where the tour marks it, and nowhere else', 
   assert.deepEqual(pictures, before);
 });
 
-test('in the cutout tour any marks on the flagged lantern bring the clean one', async t => {
+void test('in the cutout tour any marks on the flagged lantern bring the clean one', async t => {
   const pictures = quay();
   const sample = open(t, cutoutSample(pictures));
   await ready(t, sample);
@@ -429,7 +424,7 @@ const move = (target: string, x: number, y: number) => ({ target, edit: { type: 
 const lock = (target: string) => ({ target, edit: { type: 'SetLock' as const, lock: 'all' as const } });
 const unlock = (target: string) => ({ target, edit: { type: 'SetLock' as const, lock: null } });
 
-test('the history steps go on only while the snapshot can still be restored', async t => {
+void test('the history steps go on only while the snapshot can still be restored', async t => {
   const cases: [string, (sample: Sample) => Parameters<Sample['controller']['edit']>[0][], boolean][] = [
     ['as the sample starts', () => [], true],
     ['a lock on something the restore leaves alone', () => [lock('left')], true],
@@ -454,7 +449,7 @@ test('the history steps go on only while the snapshot can still be restored', as
   }
 });
 
-test('the history steps don’t go on after a restore, or with a job running or paused', async t => {
+void test('the history steps don’t go on after a restore, or with a job running or paused', async t => {
   const sample = open(t, pixels());
   await ready(t, sample);
   const { id } = await ask(sample);
@@ -470,7 +465,7 @@ test('the history steps don’t go on after a restore, or with a job running or 
   assert.equal(historySteps[6]!.done!(viewOf(sample)), true);
 });
 
-test('moving things back by hand doesn’t count as a restore', async t => {
+void test('moving things back by hand doesn’t count as a restore', async t => {
   const resize = (scale: { scaleX?: number; scaleY?: number }) => ({ target: 'urn', edit: { type: 'ResizeElement' as const, ...scale } });
   for (const edits of [
     [move('urn', 1405, 750), resize({ scaleX: 1 }), move('right', 1405, 345)],
@@ -486,7 +481,7 @@ test('moving things back by hand doesn’t count as a restore', async t => {
   }
 });
 
-test('the history sample’s brighter sign stops at white', t => {
+void test('the history sample’s brighter sign stops at white', t => {
   const bright = new Uint8Array(432 * 112 * 4).fill(250);
   const sample = open(t, historySample(new Map([['comparison-2-flux-control-result', bronze], ['sign-1', bright]])));
   assert.deepEqual([...sample.document.artwork().get('glow-result')!.subarray(0, 4)], [255, 255, 250, 250]);

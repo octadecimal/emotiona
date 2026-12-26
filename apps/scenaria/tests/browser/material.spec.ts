@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { renderBuild } from '../../worker/build.ts';
 import { artworkStore, getArtwork } from '../../../../libs/scenaria/artwork/index.ts';
+import { SceneBody } from '../response.ts';
 import { BuiltScene, JobSnapshot } from '../../../../libs/scenaria/contracts/index.ts';
 import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts';
 import { designPrompt } from '../../../../libs/scenaria/provider/design.ts';
@@ -47,7 +48,8 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
   }
   await start(root.path).stop(true);
   let app = start(workspace);
-  await using _app = { async [Symbol.asyncDispose]() { await page.close(); await app.stop(); } };
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(async () => { await page.close(); await app.stop(); });
   await app.ready();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const saved = () => expect(page.locator('.workbench-bar').getByText('Saved', { exact: true })).toBeVisible();
@@ -61,8 +63,12 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
         const held: MessageEvent<string>[] = [];
         this.addEventListener('open', () => { document.documentElement.dataset.projectStreamOpen = 'true'; });
         this.addEventListener('message', (event: MessageEvent<string>) => {
-          if (document.documentElement.dataset.holdRevision !== 'true' ||
-            (!held.length && JSON.parse(event.data).event?.type !== 'revision')) return;
+          if (document.documentElement.dataset.holdRevision !== 'true') return;
+          if (!held.length) {
+            const body: unknown = JSON.parse(event.data);
+            const change = body && typeof body === 'object' && 'event' in body ? body.event : undefined;
+            if (!change || typeof change !== 'object' || !('type' in change) || change.type !== 'revision') return;
+          }
           event.stopImmediatePropagation();
           held.push(event);
           document.documentElement.dataset.heldRevision = 'true';
@@ -73,13 +79,14 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
         });
       }
     };
-    const request = window.fetch;
+    const request = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       const response = await request(input, init);
-      if (!String(input).endsWith('/comparisons') || document.documentElement.dataset.watchPreflight !== 'true') return response;
+      const address = typeof input === 'string' ? input : input instanceof URL ? input.href : '';
+      if (!address.endsWith('/comparisons') || document.documentElement.dataset.watchPreflight !== 'true') return response;
       const json = response.json.bind(response);
       response.json = async () => {
-        const result = await json();
+        const result: unknown = await json();
         // Let the application's readiness continuation run before releasing its scene read.
         setTimeout(() => { document.documentElement.dataset.preflightRead = 'true'; }, 0);
         return result;
@@ -107,10 +114,10 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
   await select();
   await saved();
   const path = page.url().replace('/project/', '/projects/');
-  const scene = async () => BuiltScene.parse((await (await page.request.get(path + '/scene')).json()).scene);
+  const scene = async () => SceneBody.parse(await (await page.request.get(path + '/scene')).json()).scene;
   const jobs = async () => JobSnapshot.parse(await (await page.request.get(path + '/jobs')).json());
-  const db = openDatabase(join(workspace, 'trial.sqlite'));
-  using _db = { [Symbol.dispose]() { db.close(); } };
+  using database = { db: openDatabase(join(workspace, 'trial.sqlite')), [Symbol.dispose]() { this.db.close(); } };
+  const { db } = database;
   const store = artworkStore(db, join(workspace, 'art'));
   const initial = await scene();
   const original = initial.variants.find(v => v.assetId === 'left')!;
@@ -138,9 +145,9 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
   expect(await sample(hidden, 260)).toEqual(themes[0].plate);
   for (let i = 0; i < 2; i++) {
     const receipt = page.waitForResponse(response => response.url().endsWith('/scene/commands') && response.ok())
-      .then(async response => (await response.json()).scene.revisionId);
+      .then(async response => SceneBody.parse(await response.json()).scene.revisionId);
     const reread = page.waitForResponse(async response => response.url().endsWith('/scene') && response.ok() &&
-      (await response.json()).scene.revisionId === await receipt);
+      SceneBody.parse(await response.json()).scene.revisionId === await receipt);
     await button('Undo').click();
     await reread;
     await saved();
@@ -249,7 +256,8 @@ test('empty Desktop trial builds independent artwork and keeps one material resu
     const response = await route.fetch();
     await page.evaluate(() => window.dispatchEvent(new Event('release-test-revision')));
     await reading.promise;
-    await route.fulfill({ status: response.status(), json: await response.json() });
+    const payload: unknown = await response.json();
+    await route.fulfill({ status: response.status(), json: payload });
   });
   try {
     await page.evaluate(() => { document.documentElement.dataset.watchPreflight = 'true'; });

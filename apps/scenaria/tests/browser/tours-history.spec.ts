@@ -1,3 +1,4 @@
+import { Session } from '../../studio/home/http.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { historySteps } from '../../studio/tours/history-steps.ts';
 import { tours } from '../../studio/tours/list.ts';
@@ -34,7 +35,7 @@ async function home(page: Page, { width = 1440, height = 900, reduced = false, g
   await page.setViewportSize({ width, height });
   if (generationDisabled) await page.route('**/session', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), generationDisabled } });
+    await route.fulfill({ response, json: { ...Session.parse(await response.json()), generationDisabled } });
   });
   await page.goto(url);
   await page.getByLabel('Username').fill('artist');
@@ -50,12 +51,12 @@ async function start(page: Page) {
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.evaluate(() => {
     const clicks: string[][] = [];
-    Object.assign(window, { clicks });
+    window.scenariaTestClicks = clicks;
     addEventListener('click', ({ isTrusted, target }) => {
       const control = !isTrusted && target instanceof Element && target.closest('.tour-stage button');
       if (!control) return;
-      const step = document.querySelector('.tour-count')!.textContent!.match(/(\d+) of/)![1]!;
-      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent!]);
+      const step = document.querySelector('.tour-count')!.textContent.match(/(\d+) of/)![1]!;
+      clicks.push([step, control.getAttribute('aria-label') ?? control.textContent]);
     }, true);
   });
   const kept = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage },
@@ -72,7 +73,7 @@ async function start(page: Page) {
     expect(requests.filter(request => !/^GET \/(assets\/|session$)/.test(request))).toEqual([]);
     expect(await kept()).toBe(before);
     await expect(page.locator('[data-first-sample]')).toHaveCount(rebuilt ? 0 : 1);
-    return page.evaluate(() => (window as unknown as { clicks: string[][] }).clicks);
+    return page.evaluate(() => window.scenariaTestClicks);
   };
 }
 const at = (page: Page, number: number) => expect(card(page)).toContainText(number + ' of ' + last);

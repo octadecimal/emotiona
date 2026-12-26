@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import sharp from 'sharp';
 import { artworkStore, getArtwork } from '../../../libs/scenaria/artwork/index.ts';
-import { buildDependencyUnavailable, FrozenApproval, JobResult, OperationResult, type ImageOperations, type OperationInput, type Region } from '../../../libs/scenaria/contracts/index.ts';
+import { JobView, JobSnapshot, buildDependencyUnavailable, FrozenApproval, JobResult, OperationResult, type ImageOperations, type OperationInput, type Region } from '../../../libs/scenaria/contracts/index.ts';
 import { buildHandler, buildResolver, renderBuild } from '../worker/build.ts';
 import { creativeWorker } from '../worker/creative.ts';
 import { refinementHandler, refinementResolver } from '../worker/refinements.ts';
@@ -26,6 +26,7 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { approval } from '../../../libs/scenaria/testing/scenes.ts';
 import { clearSampleOpening } from './live-provider.ts';
+import { bodyOf, SessionToken } from './response.ts';
 
 const source = { width: 320, height: 192 };
 const full = { ...source, x: 0, y: 0 };
@@ -82,13 +83,13 @@ async function fixture(t: TestContext, change?: (plan: typeof approval) => void,
   return { db, store, root, directory, scope, payload, id, state, path };
 }
 
-test('previews are valid before there is a revision, with a separately committed frozen concept', async t => {
+void test('previews are valid before there is a revision, with a separately committed frozen concept', async t => {
   assert.ok(JobResult.safeParse({ kind: 'buildPreview', previews: ['plate'] }).success);
   const { state } = await fixture(t);
   assert.equal(state().jobs[0]!.result, null);
 });
 
-test('a build without a current checkpoint blocks before sampling and allows plan correction', async t => {
+void test('a build without a current checkpoint blocks before sampling and allows plan correction', async t => {
   const f = await confirmed(t);
   f.db.write(tx => tx.run("UPDATE worker_jobs SET job=json_set(job,'$.checkpoint',NULL) WHERE id=?", f.id));
   const w = worker(f, currentApproval);
@@ -104,7 +105,7 @@ for (const { name, progress, previews } of [
   { name: 'a build has previews before its first step', progress: 0, previews: ['plate'] },
   { name: 'a build has more previews than approved layers', progress: 0.5, previews: ['plate', 'frame', 'left', 'right', 'extra'] },
 ]) {
-  test('blocks without dispatch when ' + name, async t => {
+  void test('blocks without dispatch when ' + name, async t => {
     const f = await confirmed(t);
     f.db.write(tx => tx.run(`UPDATE worker_jobs SET job=json_set(job,
       '$.progress',?, '$.checkpoint.previews',json(?)) WHERE id=?`, progress, JSON.stringify(previews), f.id));
@@ -119,18 +120,18 @@ for (const { name, progress, previews } of [
 
 // Concept review can approve these scenes, but this method paints a frame and props from words.
 for (const { name, change } of [
-  { name: 'a plan without a frame', change(plan: typeof approval) {
+  { name: 'a plan without a frame', change(this: void, plan: typeof approval) {
     // As many layers as before, so only the missing frame counts.
     plan.elements = plan.elements.filter(e => e.id !== 'frame');
     plan.elements.push({ id: 'urn', name: 'Urn', kind: 'prop', region: { x: 100, y: 150, width: 30, height: 30 } });
     plan.roots = plan.roots.map(id => id === 'frame' ? 'urn' : id);
   } },
-  { name: 'a plan with a Foreground', change(plan: typeof approval) {
+  { name: 'a plan with a Foreground', change(this: void, plan: typeof approval) {
     plan.elements.push({ id: 'front', name: 'Foreground', kind: 'foreground', region: full });
     plan.roots.unshift('front');
   } },
 ]) {
-  test('blocks without dispatch for ' + name, async t => {
+  void test('blocks without dispatch for ' + name, async t => {
     const f = await confirmed(t, change);
     const w = worker(f, currentApproval);
     await w.turn();
@@ -166,7 +167,7 @@ function worker(f: Fixture, guardOverride?: Parameters<typeof buildHandler>[2],
   const calls: OperationInput[] = [];
   const plateOpenings: unknown[] = [];
   const provider: ImageOperations = {
-    async available() { return true; },
+    available() { return Promise.resolve(true); },
     async run(input, signal) {
       calls.push(input);
       const job = db.read(tx => runningClaim(tx, input.requestId))!;
@@ -215,7 +216,7 @@ function worker(f: Fixture, guardOverride?: Parameters<typeof buildHandler>[2],
     supersede() { current = structuredClone(payload); current.approval.planRevision++; } };
 }
 
-test('registered assembly publishes grouped artwork and exact reels before review', async t => {
+void test('registered assembly publishes grouped artwork and exact reels before review', async t => {
   const f = await fixture(t);
   const w = worker(f);
   await w.until(() => w.calls.length === 3);
@@ -269,7 +270,7 @@ test('registered assembly publishes grouped artwork and exact reels before revie
   }
 });
 
-test('explicit Local fill and its repeat flag uncertain and repaired regions separately', async t => {
+void test('explicit Local fill and its repeat flag uncertain and repaired regions separately', async t => {
   const f = await fixture(t);
   const w = worker(f, undefined, (rgba, width, input) => {
     if (width !== source.width || input.workflow.id !== 'flux-plate') return;
@@ -323,7 +324,7 @@ function localFill(f: Fixture) {
   });
 }
 
-test('Local fill retry ignores a mismatched or malformed initialization approval', async t => {
+void test('Local fill retry ignores a mismatched or malformed initialization approval', async t => {
   const f = await fixture(t);
   const w = worker(f);
   await w.until(() => w.read().state === 'completed');
@@ -349,7 +350,7 @@ test('Local fill retry ignores a mismatched or malformed initialization approval
   }
 });
 
-test('explicit Local fill masks a painted symbol and prompts a specific inspection', async t => {
+void test('explicit Local fill masks a painted symbol and prompts a specific inspection', async t => {
   const painted = Buffer.from(concept);
   for (let y = 65; y < 98; y++) painted.fill(Buffer.from([200, 55, 70, 255]), (y * 320 + 143) * 4, (y * 320 + 177) * 4);
   const f = await fixture(t, undefined, await sharp(painted, { raw: { ...source, channels: 4 } }).png().toBuffer());
@@ -371,7 +372,7 @@ function damage(w: ReturnType<typeof worker>, transform: (r: OperationResult) =>
   };
 }
 
-test('missing masks retry immediately and never substitute the concept', async t => {
+void test('missing masks retry immediately and never substitute the concept', async t => {
   const f = await fixture(t);
   const w = worker(f);
   damage(w, r => { if (r.layer?.variant?.effects) delete r.layer.variant; });
@@ -386,7 +387,7 @@ test('missing masks retry immediately and never substitute the concept', async t
 });
 
 for (const action of ['cancel', 'supersede', 'rollback']) {
-  test(action + ' at first publication exposes neither the last preview nor a revision', async t => {
+  void test(action + ' at first publication exposes neither the last preview nor a revision', async t => {
     const f = await fixture(t);
     const w = worker(f);
     await w.until(() => w.calls.length === 3);
@@ -413,7 +414,7 @@ for (const action of ['cancel', 'supersede', 'rollback']) {
     assert.equal(await f.store.quarantineOrphans(), 0);
   });
 }
-test('invalid opening blocks dispatch and reports how to correct the plan', async t => {
+void test('invalid opening blocks dispatch and reports how to correct the plan', async t => {
   const f = await fixture(t, plan => { plan.grid.opening.x = 0; });
   const w = worker(f);
   await w.turn();
@@ -422,7 +423,7 @@ test('invalid opening blocks dispatch and reports how to correct the plan', asyn
   assert.match(JSON.stringify(f.state().chat), /opening/);
 });
 
-test('rejects holes, blocked cells and opaque props, stopping at six retries across layers', async t => {
+void test('rejects holes, blocked cells and opaque props, stopping at six retries across layers', async t => {
   const f = await fixture(t);
   const w = worker(f);
   damage(w, r => {
@@ -448,7 +449,7 @@ test('rejects holes, blocked cells and opaque props, stopping at six retries acr
   }
 });
 
-test('the API can restart between previews, pause, resume and read the same finished job', async t => {
+void test('the API can restart between previews, pause, resume and read the same finished job', async t => {
   const f = await fixture(t);
   const w = worker(f);
   const password = await hash('test');
@@ -466,37 +467,38 @@ test('the API can restart between previews, pause, resume and read the same fini
   const guest = await first.api.inject('/session');
   function session(response: typeof guest) {
     return { origin, cookie: String(response.headers['set-cookie']).split(';')[0]!,
-      'x-csrf-token': String(response.json().csrfToken) };
+      'x-csrf-token': String(bodyOf(response, SessionToken).csrfToken) };
   }
   const signed = await first.api.inject({ method: 'POST', url: '/session', headers: session(guest),
     payload: { username: 'ada', password: 'test' } });
   const headers = session(signed);
   await w.until(() => w.calls.length === 1);
   const before = await first.api.inject({ url: path, headers });
-  assert.equal(before.json().jobs[0].result.kind, 'buildPreview');
+  assert.equal(bodyOf(before, JobSnapshot).jobs[0]?.result?.kind, 'buildPreview');
   await first.close();
   await w.turn();
   const second = await start();
   try {
     const control = (kind: string) => second.api.inject({ method: 'POST', url: path + '/' + f.id + '/control',
       headers, payload: { kind } });
-    assert.equal((await control('pause')).json().state, 'paused');
+    assert.equal(bodyOf(await control('pause'), JobView).state, 'paused');
     assert.equal(await w.turn(), false);
-    assert.equal((await control('resume')).json().state, 'queued');
+    assert.equal(bodyOf(await control('resume'), JobView).state, 'queued');
     await w.until(() => w.read().state === 'completed');
-    const after = (await second.api.inject({ url: path, headers })).json();
+    const after = bodyOf(await second.api.inject({ url: path, headers }), JobSnapshot);
     assert.equal(after.jobs.length, 1);
-    assert.equal(after.jobs[0].id, f.id);
-    assert.equal(after.jobs[0].result.kind, 'build');
-    assert.equal(after.jobs[0].result.previews.length, 4);
+    assert.equal(after.jobs[0]?.id, f.id);
+    const result = after.jobs[0]?.result;
+    assert.ok(result?.kind === 'build');
+    assert.equal(result.previews.length, 4);
     assert.equal(w.calls.length, 4);
-    assert.ok(after.cursor > before.json().cursor);
+    assert.ok(after.cursor > bodyOf(before, JobSnapshot).cursor);
   } finally {
     await second.close();
   }
 });
 
-test('tight lighting is flagged without a speculative regeneration', async t => {
+void test('tight lighting is flagged without a speculative regeneration', async t => {
   const f = await fixture(t);
   const w = worker(f);
   damage(w, result => {
@@ -509,7 +511,7 @@ test('tight lighting is flagged without a speculative regeneration', async t => 
   assert.equal(w.calls.length, 4);
 });
 
-test('a corrected confirmation starts a distinct build after a blocked opening', async t => {
+void test('a corrected confirmation starts a distinct build after a blocked opening', async t => {
   const f = await fixture(t, plan => { plan.grid.opening.x = 0; });
   const first = worker(f);
   await first.turn();
@@ -547,7 +549,7 @@ async function confirmed(t: TestContext, change?: Parameters<typeof fixture>[1],
   return { ...f, project, id: first.job!.id };
 }
 
-test('a new confirmation dispatches the empty plate from the approved art direction', async t => {
+void test('a new confirmation dispatches the empty plate from the approved art direction', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   await w.turn();
@@ -560,7 +562,7 @@ test('a new confirmation dispatches the empty plate from the approved art direct
   assert.ok(Number.isInteger(input.seed));
 });
 
-test('new independent approvals direct named and generic props as centered studio assets', async t => {
+void test('new independent approvals direct named and generic props as centered studio assets', async t => {
   const f = await confirmed(t, plan => { plan.elements.find(e => e.id === 'right')!.name = 'Right subject'; });
   const w = worker(f, currentApproval);
   await w.turn();
@@ -619,7 +621,7 @@ async function defaultLayerPrompts(t: TestContext, direction: string) {
     left: left.operation.prompt, right: right.operation.prompt };
 }
 
-test('default roles use concept setting and style without carrying scene composition into individual layers', async t => {
+void test('default roles use concept setting and style without carrying scene composition into individual layers', async t => {
   const prompts = await defaultLayerPrompts(t,
     `${artDirection} Use a 7 by 4 opening. Center an ivory gateway, a bronze astrolabe, and a sundial.`);
   for (const prompt of [prompts.background, prompts.left, prompts.right]) {
@@ -632,7 +634,7 @@ test('default roles use concept setting and style without carrying scene composi
   assert.match(prompts.right, /of one decorated vessel with a lid and a wide foot\./i);
 });
 
-test('default layers keep settings and style mixed with reel, size and object instructions', async t => {
+void test('default layers keep settings and style mixed with reel, size and object instructions', async t => {
   for (const { direction, keep, omit } of [
     { direction: 'An Egyptian temple slot with golden reels, torchlit sandstone and turquoise inlay.',
       keep: ['Egyptian temple', 'torchlit sandstone', 'turquoise inlay'], omit: /golden reels/i },
@@ -657,7 +659,7 @@ test('default layers keep settings and style mixed with reel, size and object in
   }
 });
 
-test('default prop roles keep only their named object and disregard directional lighting', async t => {
+void test('default prop roles keep only their named object and disregard directional lighting', async t => {
   for (const direction of [
     'A misty koi garden. A stone lantern stands on the left; a bonsai on the right.',
     'A ukiyo-e koi garden with a stone lantern on the left and a bonsai on the right.',
@@ -685,7 +687,7 @@ test('default prop roles keep only their named object and disregard directional 
   for (const prompt of Object.values(layout)) assert.doesNotMatch(prompt, /reference|7 by 4|ivory gateway/i);
 });
 
-test('default layers separate frame finish and comma-led corner subjects from the scenery', async t => {
+void test('default layers separate frame finish and comma-led corner subjects from the scenery', async t => {
   const prompts = await defaultLayerPrompts(t,
     'A glass conservatory with dusty violet light. '
     + 'An ornate rectangular reel frame of verdigris bronze, engraved silver and pearl studs. '
@@ -704,7 +706,7 @@ test('default layers separate frame finish and comma-led corner subjects from th
   assert.doesNotMatch(prompts.right, /ceramic fox|verdigris bronze|lower right/i);
 });
 
-test('a frame finish excludes neighboring subjects and leaves scenery and lighting with the background', async t => {
+void test('a frame finish excludes neighboring subjects and leaves scenery and lighting with the background', async t => {
   const placed = await defaultLayerPrompts(t,
     'A misty koi garden, a bronze reel frame, a stone lantern on the left, and a bonsai on the right.');
   assert.match(placed.frame, /bronze reel frame/i);
@@ -721,7 +723,7 @@ test('a frame finish excludes neighboring subjects and leaves scenery and lighti
   assert.doesNotMatch(mixed.background, /carved jade reel frame/i);
 });
 
-test('frame vocabulary in placement commands and scenery does not establish a finish', async t => {
+void test('frame vocabulary in placement commands and scenery does not establish a finish', async t => {
   const placed = await defaultLayerPrompts(t, 'Place a bronze fox to the left of the frame.');
   assert.doesNotMatch(placed.frame, /frame material and ornament reference|bronze fox/i);
   assert.doesNotMatch(placed.background, /bronze fox/i);
@@ -736,7 +738,7 @@ test('frame vocabulary in placement commands and scenery does not establish a fi
   }
 });
 
-test('frame noun phrases exclude companion subjects even inside a scenery sentence', async t => {
+void test('frame noun phrases exclude companion subjects even inside a scenery sentence', async t => {
   for (const { direction, setting, finish, companion } of [
     { direction: 'A moonlit garden with a gilded frame and lanterns on each side.',
       setting: 'moonlit garden', finish: 'gilded frame', companion: /lanterns/i },
@@ -759,7 +761,7 @@ test('frame noun phrases exclude companion subjects even inside a scenery senten
   }
 });
 
-test('plain frame nouns and material lists keep their finish apart from scenery and incidental placement', async t => {
+void test('plain frame nouns and material lists keep their finish apart from scenery and incidental placement', async t => {
   for (const { direction, finish } of [
     { direction: 'The frame is carved jade with gold filigree.', finish: /carved jade with gold filigree/i },
     { direction: 'Ornate gold frame with ruby inlay.', finish: /ornate gold frame with ruby inlay/i },
@@ -779,7 +781,7 @@ test('plain frame nouns and material lists keep their finish apart from scenery 
   assert.doesNotMatch(placement.background, /bronze fox/i);
 });
 
-test('a matched pair becomes one subject for each prop and leaves the scenery', async t => {
+void test('a matched pair becomes one subject for each prop and leaves the scenery', async t => {
   for (const { direction, subject, setting } of [
     { direction: 'A moonlit bamboo garden with a lacquered reel frame with four rails including a wide lower bar, '
         + 'and two separate crouching bronze tigers on granite plinths, one at each side',
@@ -805,7 +807,7 @@ test('a matched pair becomes one subject for each prop and leaves the scenery', 
   }
 });
 
-test('everyday wording for a pair of props and a golden frame reaches the right layers', async t => {
+void test('everyday wording for a pair of props and a golden frame reaches the right layers', async t => {
   for (const { direction, subject } of [
     { direction: 'A moonlit bamboo garden with two bronze tigers', subject: 'a bronze tiger' },
     { direction: 'A moonlit bamboo garden, a golden frame and two bronze tigers.', subject: 'a bronze tiger' },
@@ -826,7 +828,7 @@ test('everyday wording for a pair of props and a golden frame reaches the right 
   }
 });
 
-test('complete placed objects keep their identity out of the scenery whatever their details', async t => {
+void test('complete placed objects keep their identity out of the scenery whatever their details', async t => {
   for (const { direction, left, right } of [
     { direction: 'A tidal cave with green light. A copper diving bell with a round window and three riveted feet stands on the left. '
         + 'A separate coral throne with its complete base stands on the right.',
@@ -853,7 +855,7 @@ test('complete placed objects keep their identity out of the scenery whatever th
   }
 });
 
-test('scenery directions drop frame geometry, layout notes and exclusions that would be painted', async t => {
+void test('scenery directions drop frame geometry, layout notes and exclusions that would be painted', async t => {
   const { background, frame } = await defaultLayerPrompts(t,
     'A frosted greenhouse at midnight. A wide closed rectangular carved silver frame floats above the slate floor. '
     + 'Show four uninterrupted rails, with a thick continuous lower sill. Its empty opening shows the windows. '
@@ -867,7 +869,7 @@ test('scenery directions drop frame geometry, layout notes and exclusions that w
   assert.match(frame, /wide closed rectangular carved silver frame/i);
 });
 
-test('an unidentified prop asks for a concrete keepsake in the scene theme and art style', async t => {
+void test('an unidentified prop asks for a concrete keepsake in the scene theme and art style', async t => {
   const prompts = await defaultLayerPrompts(t, 'A windy cliffside harbor slot game, cartoon style');
   for (const prompt of [prompts.left, prompts.right]) {
     assert.match(prompt, /^Cartoon style game asset illustration of one /);
@@ -880,7 +882,7 @@ test('an unidentified prop asks for a concrete keepsake in the scene theme and a
   assert.match(plain.left, /^Stylized painted game asset illustration of a brass buoy\. /);
 });
 
-test('detailed approved layer directions stand alone after confirmation', async t => {
+void test('detailed approved layer directions stand alone after confirmation', async t => {
   const directions = [
     'An open salt terrace under a cloudy apricot sky, with continuous alabaster paving',
     'Brushed silver rails with inset blue enamel, etched wave patterns and rounded outer corners',
@@ -917,7 +919,7 @@ test('detailed approved layer directions stand alone after confirmation', async 
   }
 });
 
-test('a new build with an opening touching the frame edge stops before sampling', async t => {
+void test('a new build with an opening touching the frame edge stops before sampling', async t => {
   const f = await fixture(t, plan => { plan.grid.opening.x = 52; });
   const w = worker(f);
   await w.until(() => w.read().state === 'blocked');
@@ -925,7 +927,7 @@ test('a new build with an opening touching the frame edge stops before sampling'
   assert.equal(f.state().jobs.find(j => j.id === f.id)!.result, null);
 });
 
-test('an independent frame reports a gap at the approved opening without flagging artistic differences', async t => {
+void test('an independent frame reports a gap at the approved opening without flagging artistic differences', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   damage(w, result => {
@@ -944,7 +946,7 @@ test('an independent frame reports a gap at the approved opening without flaggin
   assert.equal(w.calls.length, 4);
 });
 
-test('an ambiguous independent frame exhausts its own retry budget while keeping the completed plate', async t => {
+void test('an ambiguous independent frame exhausts its own retry budget while keeping the completed plate', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval, (rgba, _width, { operation }) => {
     if (operation.kind === 'regenerate') rgba.fill(255);
@@ -964,7 +966,7 @@ test('an ambiguous independent frame exhausts its own retry budget while keeping
   assert.equal(new Set(frames.map(call => call.seed)).size, 3);
 });
 
-test('Keep strokes stay inside independently generated pixels after applying and restoring a saved correction', async t => {
+void test('Keep strokes stay inside independently generated pixels after applying and restoring a saved correction', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   await w.until(() => w.read().state === 'completed');
@@ -1010,7 +1012,7 @@ test('Keep strokes stay inside independently generated pixels after applying and
   finally { restored.db.close(); }
 });
 
-test('current independent artwork keeps its exact grid, saved directions and repair methods', async t => {
+void test('current independent artwork keeps its exact grid, saved directions and repair methods', async t => {
   const f = await confirmed(t, plan => {
     plan.elements.find(e => e.id === 'right')!.name = 'Right subject';
   });
@@ -1133,7 +1135,7 @@ test('current independent artwork keeps its exact grid, saved directions and rep
   assert.deepEqual(w.scene(), moved);
 });
 
-test('exhausted artwork retries unlock Edit Plan and a new confirmation', async t => {
+void test('exhausted artwork retries unlock Edit Plan and a new confirmation', async t => {
   const f = await confirmed(t);
   const { db, project, scope: { projectId }, payload: { approval: plan } } = f;
   const failed = worker(f, currentApproval);
@@ -1150,17 +1152,17 @@ test('exhausted artwork retries unlock Edit Plan and a new confirmation', async 
   assert.equal(db.read(tx => concepts(tx, projectId).current?.canEdit), false);
 });
 
-test('the first probe reports a missing dependency without dispatching', async t => {
+void test('the first probe reports a missing dependency without dispatching', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
-  w.provider.probe = async () => 'missing_dependency';
+  w.provider.probe = () => Promise.resolve('missing_dependency');
   await w.until(() => w.read().state === 'blocked');
   assert.equal(w.calls.length, 0);
   const last = f.state().chat.entries.at(-1)!.message;
   assert.ok(last.kind === 'summary' && /dependency/i.test(last.text));
 });
 
-test('losing a dependency at the build recheck reports recovery and preserves the plate preview', async t => {
+void test('losing a dependency at the build recheck reports recovery and preserves the plate preview', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   const result = () => f.state().jobs.find(job => job.id === f.id)!.result;
@@ -1192,7 +1194,7 @@ test('losing a dependency at the build recheck reports recovery and preserves th
     text: buildDependencyUnavailable + ' Build stopped. Completed previews are saved.' });
 });
 
-test('only an unexpired reservation for this exact frozen approval can explain a stop', async t => {
+void test('only an unexpired reservation for this exact frozen approval can explain a stop', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   await w.turn();
@@ -1214,7 +1216,7 @@ test('only an unexpired reservation for this exact frozen approval can explain a
 });
 
 for (const reason of ['expired', 'cancelled', 'superseded']) {
-  test(reason + ' probes cannot notify the artist', async t => {
+  void test(reason + ' probes cannot notify the artist', async t => {
     const f = await confirmed(t);
     const w = worker(f, currentApproval);
     await w.turn();
@@ -1231,7 +1233,7 @@ for (const reason of ['expired', 'cancelled', 'superseded']) {
   });
 }
 
-test('losing a commit response never quarantines a committed plate', async t => {
+void test('losing a commit response never quarantines a committed plate', async t => {
   const f = await fixture(t);
   const w = worker(f);
   await w.turn();
@@ -1280,7 +1282,7 @@ function flags(f: Fixture, jobId: string, elementId: string) {
     .filter(m => m.kind === 'issue').filter(m => m.elementId === elementId).map(m => m.text);
 }
 
-test('a repair of a newly built frame by the saved method or Regenerate repeats its build request', async t => {
+void test('a repair of a newly built frame by the saved method or Regenerate repeats its build request', async t => {
   const f = await confirmed(t);
   const w = worker(f, currentApproval);
   await w.until(() => w.read().state === 'completed');
@@ -1310,7 +1312,7 @@ test('a repair of a newly built frame by the saved method or Regenerate repeats 
   }
 });
 
-test('a build calls an absent rail a gap, and only a frame retry says it may be missing', async t => {
+void test('a build calls an absent rail a gap, and only a frame retry says it may be missing', async t => {
   const f = await confirmed(t);
   // Neither the matte nor the painted picture has a top rail, so extraction can't restore one.
   const w = worker(f, currentApproval, (rgba, width, { operation }) => {
@@ -1330,7 +1332,7 @@ test('a build calls an absent rail a gap, and only a frame retry says it may be 
     ['The top frame rail may be missing. Compare with the concept or retry using Regenerate frame.']);
 });
 
-test('extracting a frame again restores its rails and says so, and a build does not', async t => {
+void test('extracting a frame again restores its rails and says so, and a build does not', async t => {
   const f = await confirmed(t);
   // Leave the same hole in the top rail of the build's matte and the extraction's matte.
   const w = worker(f, currentApproval, (rgba, width, { operation }) => {
@@ -1351,7 +1353,7 @@ test('extracting a frame again restores its rails and says so, and a build does 
     ['Parts of the frame rails were restored automatically. Check all four edges against the concept or retry using Regenerate frame.']);
 });
 
-test('a build never flags a smooth or repaired background patch, and Regenerate entire background flags both', async t => {
+void test('a build never flags a smooth or repaired background patch, and Regenerate entire background flags both', async t => {
   const f = await confirmed(t);
   // Grain everywhere except two flat patches where the props stood. The
   // right one also stands out, so the background retry repairs it.
@@ -1394,7 +1396,7 @@ for (const [reason, text] of [
   ['missing_dependency', buildDependencyUnavailable + ' Review stopped. Keep editing and compare flagged regions.'],
   [undefined, 'Review incomplete. Keep editing and compare flagged regions.'],
 ] as const) {
-  test('a build that stops after its scene is saved keeps the scene and says: ' + text, async t => {
+  void test('a build that stops after its scene is saved keeps the scene and says: ' + text, async t => {
     const { f, w } = await assembled(t);
     const before = w.scene();
     f.db.write(tx => {
@@ -1413,7 +1415,7 @@ for (const [reason, text] of [
   });
 }
 
-test('cancelling after the scene is saved keeps it, and Chat adds the request but no summary or flags', async t => {
+void test('cancelling after the scene is saved keeps it, and Chat adds the request but no summary or flags', async t => {
   const { f, w } = await assembled(t);
   const before = w.scene();
   const chat = f.state().chat.entries.length;

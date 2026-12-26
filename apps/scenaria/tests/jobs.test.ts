@@ -10,7 +10,7 @@ import sharp from 'sharp';
 import { runTurn, type Handler } from '../worker/runner.ts';
 import { creativeWorker } from '../worker/creative.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
-import { ProjectEvent, JobSnapshot, JobPayload, ConfirmPlan, SelectCandidate, type ReportOperationSteps } from '../../../libs/scenaria/contracts/index.ts';
+import { JobView, ChatPage, ProjectEvent, JobSnapshot, JobPayload, ConfirmPlan, SelectCandidate, type ReportOperationSteps } from '../../../libs/scenaria/contracts/index.ts';
 import { appendChat, MissingReference, publishResult, reportIssue, submitJob } from '../../../libs/scenaria/jobs/index.ts';
 import { readLiveProgress, writeLiveSteps } from '../../../libs/scenaria/jobs/progress.ts';
 import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
@@ -23,6 +23,8 @@ import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { endpoint as comfyEndpoint } from '../../../libs/scenaria/provider/tests/endpoint.ts';
 import 'tsx/esm';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
+import { bodyOf, SessionToken, ProjectBody, SceneSnapshot } from './response.ts';
 
 const { createApi } = await import('../api/http.ts');
 const origin = 'https://studio.example';
@@ -63,7 +65,7 @@ async function fixture(t: TestContext) {
     const guest = await app.inject('/session');
     function headers(response: typeof guest) {
       return { origin, cookie: String(response.headers['set-cookie']).split(';')[0]!,
-        'x-csrf-token': String(response.json().csrfToken) };
+        'x-csrf-token': String(bodyOf(response, SessionToken).csrfToken) };
     }
     const response = await app.inject({ method: 'POST', url: '/session', headers: headers(guest),
       payload: { username, password: 'test' } });
@@ -78,7 +80,7 @@ async function fixture(t: TestContext) {
   const other = await signIn('bo');
   const project = await app.inject({ method: 'POST', url: '/projects', headers: owner,
     payload: { name: 'Synthetic', requestId: 'new' } });
-  const projectId = String(project.json().projectId);
+  const projectId = String(bodyOf(project, ProjectBody).projectId);
   const base = '/projects/' + projectId;
   const request = (route: string, body?: object, headers = owner) =>
     app.inject({ url: base + route, headers, ...(body ? { method: 'POST' as const, payload: body } : {}) });
@@ -86,26 +88,28 @@ async function fixture(t: TestContext) {
     url: async () => await app.getUrl() + base };
 }
 
-test('submit once, retain verbatim Chat, pause and resume after an API restart', async t => {
+void test('submit once, retain verbatim Chat, pause and resume after an API restart', async t => {
   const { request, restart } = await fixture(t);
   const first = await request('/jobs', command);
   assert.equal(first.statusCode, 201);
   assert.deepEqual((await request('/jobs', command)).json(), first.json());
   assert.equal((await request('/jobs', { ...command, payload: { ...payload, prompt: 'Changed' } })).statusCode, 409);
-  const job = '/jobs/' + first.json().id;
+  const job = '/jobs/' + bodyOf(first, JobView).id;
   const control = job + '/control';
-  assert.equal((await request(control, { kind: 'pause' })).json().state, 'paused');
+  assert.equal(bodyOf(await request(control, { kind: 'pause' }), JobView).state, 'paused');
   await restart();
-  assert.equal((await request(control, { kind: 'pause' })).json().state, 'paused');
-  const state = (await request('/jobs')).json();
+  assert.equal(bodyOf(await request(control, { kind: 'pause' }), JobView).state, 'paused');
+  const state = bodyOf(await request('/jobs'), JobSnapshot);
   assert.equal(state.jobs.length, 1);
-  assert.equal(state.jobs[0].state, 'paused');
-  assert.equal(state.chat.entries[0].message.prompt, prompt);
+  assert.equal(state.jobs[0]!.state, 'paused');
+  const opening = state.chat.entries[0]?.message;
+  assert.ok(opening?.kind === 'prompt');
+  assert.equal(opening.prompt, prompt);
   assert.equal(state.chat.entries.length, 2);
-  assert.equal((await request(control, { kind: 'resume' })).json().state, 'queued');
-  assert.equal((await request(control, { kind: 'cancel' })).json().state, 'cancelled');
+  assert.equal(bodyOf(await request(control, { kind: 'resume' }), JobView).state, 'queued');
+  assert.equal(bodyOf(await request(control, { kind: 'cancel' }), JobView).state, 'cancelled');
   assert.equal((await request(control, { kind: 'resume' })).statusCode, 409);
-  assert.equal((await request(job)).json().state, 'cancelled');
+  assert.equal(bodyOf(await request(job), JobView).state, 'cancelled');
 });
 
 const handler: Handler = {
@@ -113,7 +117,7 @@ const handler: Handler = {
     workflow: { id: 'garden', version: 'v1' }, operation: { ...payload, kind: 'concept' },
   }),
   canPublish: () => true,
-  async prepare() { return { kind: 'advance', progress: 1, checkpoint: { private: 'internal-only' } }; },
+  prepare() { return promiseOf(() => { return { kind: 'advance', progress: 1, checkpoint: { private: 'internal-only' } }; }); },
   publish(tx, job) {
     appendChat(tx, job.projectId, job.id, { kind: 'director', text: 'Reviewed' });
     appendChat(tx, job.projectId, job.id,
@@ -172,10 +176,10 @@ async function stream(f: Fixture, after: number, last?: number) {
   return { next, frameNext, close: () => reader.cancel() };
 }
 
-test('live concept steps are private, survive reconnect, and leave Chat unchanged', async t => {
+void test('live concept steps are private, survive reconnect, and leave Chat unchanged', async t => {
   const f = await fixture(t);
   await artwork(f);
-  const job = (await f.request('/jobs', command)).json();
+  const job = bodyOf(await f.request('/jobs', command), JobView);
   const ready = Promise.withResolvers<void>();
   const first = Promise.withResolvers<void>();
   const second = Promise.withResolvers<void>();
@@ -194,7 +198,7 @@ test('live concept steps are private, survive reconnect, and leave Chat unchange
     },
   }, handler);
   await ready.promise;
-  const initial = JobSnapshot.parse((await f.request('/jobs')).json());
+  const initial = JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   let live = await stream(f, initial.cursor);
   async function expectProgress(steps: object[]) {
     for (;;) {
@@ -226,7 +230,7 @@ test('live concept steps are private, survive reconnect, and leave Chat unchange
     await expectProgress([stage]);
     first.resolve();
     await expectProgress([{ ...stage, steps: { step: 2, total: 7 } }]);
-    const during = JobSnapshot.parse((await f.request('/jobs')).json());
+    const during = JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
     assert.deepEqual(during.chat, initial.chat);
     assert.equal(during.cursor, initial.cursor + 2); // only the build's enqueue and dispatch
     await live.close();
@@ -238,7 +242,7 @@ test('live concept steps are private, survive reconnect, and leave Chat unchange
     await turn;
     late?.({ step: 7, total: 7 });
     await expectProgress([]);
-    assert.equal((await f.request('/jobs/' + job.id)).json().state, 'completed');
+    assert.equal(bodyOf(await f.request('/jobs/' + job.id), JobView).state, 'completed');
   } finally {
     first.resolve();
     second.resolve();
@@ -248,14 +252,14 @@ test('live concept steps are private, survive reconnect, and leave Chat unchange
   }
 });
 
-test('progress from the production provider reaches the active queue claim', { timeout: 10000 }, async t => {
+void test('progress from the production provider reaches the active queue claim', { timeout: 10000 }, async t => {
   const f = await fixture(t);
   const dimensions = { width: 320, height: 176 };
   const png = await sharp({ create: { ...dimensions, channels: 4, background: 'red' } }).png().toBuffer();
   const { origin, fake, connected, polled, promptId } = await comfyEndpoint(t, png, 'flux1-dev-fp8.safetensors', true);
   const { handler, provider } = creativeWorker(f.worker, f.dir);
-  const job = (await f.request('/jobs', { ...command, payload: { ...payload, dimensions } })).json();
-  const initial = JobSnapshot.parse((await f.request('/jobs')).json());
+  const job = bodyOf(await f.request('/jobs', { ...command, payload: { ...payload, dimensions } }), JobView);
+  const initial = JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   const live = await stream(f, initial.cursor);
   fake.pending = true;
   const turn = runTurn(f.worker, provider(origin), handler);
@@ -277,12 +281,12 @@ test('progress from the production provider reaches the active queue claim', { t
     await live.close();
     await turn;
   }
-  assert.equal((await f.request('/jobs/' + job.id)).json().state, 'completed');
+  assert.equal(bodyOf(await f.request('/jobs/' + job.id), JobView).state, 'completed');
 });
 
-test('redispatch clears steps and rejects stale claim, attempt and cancelled updates', async t => {
+void test('redispatch clears steps and rejects stale claim, attempt and cancelled updates', async t => {
   const f = await fixture(t);
-  const job = (await f.request('/jobs', command)).json();
+  const job = bodyOf(await f.request('/jobs', command), JobView);
   f.worker.write(tx => {
     const now = Date.now();
     const first = claimNext(tx, now)!;
@@ -304,7 +308,7 @@ test('redispatch clears steps and rejects stale claim, attempt and cancelled upd
   });
 });
 
-test('worker crosses snapshot and API restart, replay joins live results without a second submission', async t => {
+void test('worker crosses snapshot and API restart, replay joins live results without a second submission', async t => {
   const f = await fixture(t);
   const { request, worker } = f;
   await artwork(f);
@@ -347,11 +351,11 @@ test('worker crosses snapshot and API restart, replay joins live results without
   const replayed = await stream(f, completed.cursor - 1);
   assert.equal((await replayed.next())?.sequence, completed.cursor);
   await replayed.close();
-  const latest = (await request('/chat?limit=2')).json();
-  const older = (await request('/chat?limit=2&before=' + latest.before)).json();
+  const latest = bodyOf(await request('/chat?limit=2'), ChatPage);
+  const older = bodyOf(await request('/chat?limit=2&before=' + latest.before), ChatPage);
   assert.deepEqual([...older.entries, ...latest.entries], completed.chat.entries);
   assert.equal(older.before, null);
-  const route = '/jobs/' + completed.jobs[0]!.id + '/control';
+  const route = '/jobs/' + completed.jobs[0].id + '/control';
   const retry = { kind: 'retryElement', requestId: 'new', elementId: 'left', issueId: 'flag' };
   assert.equal((await request(route, { ...retry, elementId: 'right' })).statusCode, 404);
   const next = await request(route, retry);
@@ -361,33 +365,33 @@ test('worker crosses snapshot and API restart, replay joins live results without
   assert.equal((await snapshot()).jobs.length, 2);
 });
 
-test('interrupted attempts require a matching acknowledgement, dismissal survives restart', async t => {
+void test('interrupted attempts require a matching acknowledgement, dismissal survives restart', async t => {
   const { request, restart, worker } = await fixture(t);
-  const id = (await request('/jobs', command)).json().id;
+  const id = bodyOf(await request('/jobs', command), JobView).id;
   const route = '/jobs/' + id;
   const control = (action: object) => request(route + '/control', action);
-  const interrupt = () => runTurn(worker, { ...fakeOperations, async run() { throw new Error('lost'); } }, handler);
+  const interrupt = () => runTurn(worker, { ...fakeOperations, run() { return promiseOf(() => { throw new Error('lost'); }); } }, handler);
   await interrupt();
   await restart();
-  assert.equal((await request(route)).json().warning, retryWarning);
+  assert.equal(bodyOf(await request(route), JobView).warning, retryWarning);
   const retry = { kind: 'retry', attempt: 1, acknowledged: true };
   assert.equal((await control({ ...retry, acknowledged: false })).statusCode, 400);
-  assert.equal((await control(retry)).json().attempt, 2);
+  assert.equal(bodyOf(await control(retry), JobView).attempt, 2);
   await restart();
   assert.equal((await control(retry)).statusCode, 409);
   await interrupt();
   assert.equal((await control({ kind: 'dismiss', attempt: 1 })).statusCode, 409);
-  assert.equal((await control({ kind: 'dismiss', attempt: 2 })).json().state, 'cancelled');
+  assert.equal(bodyOf(await control({ kind: 'dismiss', attempt: 2 }), JobView).state, 'cancelled');
   await restart();
-  assert.equal((await request(route)).json().state, 'cancelled');
+  assert.equal(bodyOf(await request(route), JobView).state, 'cancelled');
 });
 
-test('deny foreign reads and commands, scope file references and end streams on lost access', async t => {
+void test('deny foreign reads and commands, scope file references and end streams on lost access', async t => {
   const f = await fixture(t);
   const { request, other, worker } = f;
   const bytes = await artwork(f);
   const first = await request('/jobs', command);
-  const job = '/jobs/' + first.json().id;
+  const job = '/jobs/' + bodyOf(first, JobView).id;
   for (const route of ['/jobs', job, '/chat', '/events', '/files/art', '/files/thumb']) {
     assert.equal((await request(route, undefined, other)).statusCode, 404, route);
   }
@@ -405,13 +409,13 @@ test('deny foreign reads and commands, scope file references and end streams on 
   assert.equal((await request('/jobs', { requestId: 'second', payload: { ...payload, references: ['missing'] } })).statusCode, 404);
   assert.equal((await request('/jobs', { requestId: 'second', payload: { ...payload, claim: 'forged' } })).statusCode, 400);
   assert.equal((await request('/jobs', { requestId: 'second', payload: { kind: 'build', approval, references: [] } })).statusCode, 400);
-  const live = await stream(f, (await request('/jobs')).json().cursor);
+  const live = await stream(f, bodyOf(await request('/jobs'), JobSnapshot).cursor);
   worker.write(tx => tx.run('UPDATE sessions SET expires_at = 0'));
   assert.equal(await live.next(), null);
   assert.equal((await request('/events')).statusCode, 401);
 });
 
-test('frozen approval, refinement, build progress and candidate selection examples', () => {
+void test('frozen approval, refinement, build progress and candidate selection examples', () => {
   const target = { revisionId: 'r1', elementId: 'left', variantId: 'left-1' };
   ConfirmPlan.parse({ requestId: 'approve', conceptId: 'painting', planRevision: 1, source: approval.source });
   JobPayload.parse({ kind: 'build', approval, references: [] });
@@ -421,18 +425,18 @@ test('frozen approval, refinement, build progress and candidate selection exampl
     event: { type: 'job', jobId: 'build', state: 'running', progress: 0.25 } });
 });
 
-test('an unpublishable file rolls back the result, Chat and journal as a unit', async t => {
+void test('an unpublishable file rolls back the result, Chat and journal as a unit', async t => {
   const { request, worker } = await fixture(t);
   await request('/jobs', command);
   await assert.rejects(runTurn(worker, fakeOperations, handler));
-  const state = JobSnapshot.parse((await request('/jobs')).json());
+  const state = JobSnapshot.parse(bodyOf(await request('/jobs'), JobSnapshot));
   assert.equal(state.jobs[0]?.state, 'interrupted');
   assert.equal(state.jobs[0]?.result, null);
   assert.deepEqual(state.chat.entries.map(e => e.message.kind), ['prompt']);
   assert.equal(state.cursor, 4); // queued, prompt, running, interrupted
 });
 
-test('events tail a later commit and close on server shutdown', async t => {
+void test('events tail a later commit and close on server shutdown', async t => {
   const f = await fixture(t);
   const live = await stream(f, 0);
   await f.request('/jobs', command);
@@ -442,9 +446,9 @@ test('events tail a later commit and close on server shutdown', async t => {
   assert.equal(await live.next(), null);
 });
 
-test('a paused reader with a backlog cannot block API shutdown', async t => {
+void test('a paused reader with a backlog cannot block API shutdown', async t => {
   const f = await fixture(t);
-  const job = (await f.request('/jobs', command)).json();
+  const job = bodyOf(await f.request('/jobs', command), JobView);
   // Exceed the TCP receive window even on hosts with large socket buffers.
   const text = 'a'.repeat(8192);
   f.worker.write(tx => {
@@ -470,16 +474,16 @@ test('a paused reader with a backlog cannot block API shutdown', async t => {
     assert.ok(response.isPaused());
     await f.restart();
     assert.equal(timedOut, false, 'shutdown waited for the paused reader');
-    assert.equal((await f.request('/jobs/' + job.id)).json().state, 'queued');
+    assert.equal(bodyOf(await f.request('/jobs/' + job.id), JobView).state, 'queued');
   } finally {
     clearTimeout(guard);
     response.destroy();
   }
 });
 
-test('a capability probe is private, and a paused probe cannot dispatch after restart', async t => {
+void test('a capability probe is private, and a paused probe cannot dispatch after restart', async t => {
   const { request, worker, restart } = await fixture(t);
-  const job = (await request('/jobs', command)).json();
+  const job = bodyOf(await request('/jobs', command), JobView);
   const route = '/jobs/' + job.id + '/control';
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<boolean>();
@@ -497,30 +501,30 @@ test('a capability probe is private, and a paused probe cannot dispatch after re
   const during = JobSnapshot.parse(response.json());
   assert.equal(during.jobs[0]?.state, 'queued');
   assert.equal(during.cursor, 2);
-  assert.equal((await request(route, { kind: 'pause' })).json().state, 'paused');
+  assert.equal(bodyOf(await request(route, { kind: 'pause' }), JobView).state, 'paused');
   finish.resolve(true);
   await pending;
   await restart();
-  assert.equal((await request(route, { kind: 'resume' })).json().state, 'queued');
-  await runTurn(worker, { ...fakeOperations, async probe() { return 'unknown_workflow'; } }, handler);
-  const blocked = (await request('/jobs/' + job.id)).json();
+  assert.equal(bodyOf(await request(route, { kind: 'resume' }), JobView).state, 'queued');
+  await runTurn(worker, { ...fakeOperations, probe() { return Promise.resolve('unknown_workflow'); } }, handler);
+  const blocked = bodyOf(await request('/jobs/' + job.id), JobView);
   assert.equal(blocked.state, 'blocked');
   assert.equal(dispatches, 0);
   assert.equal((await request(route, { kind: 'retry', acknowledged: true, attempt: 1 })).statusCode, 409);
 });
 
-test('foreign artwork cannot be referenced from an owned project or recovered by file ID', async t => {
+void test('foreign artwork cannot be referenced from an owned project or recovered by file ID', async t => {
   const f = await fixture(t);
   const second = await fetch((await f.url()).split('/projects/')[0]! + '/projects', {
     method: 'POST', headers: { ...f.other, 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Other', requestId: 'other' }),
   });
   assert.equal(second.status, 201);
-  const projectId = (await second.json()).projectId;
+  const projectId = ProjectBody.parse(await second.json()).projectId;
   await artwork({ ...f, projectId });
   assert.equal((await f.request('/files/thumb')).statusCode, 404);
   assert.equal((await f.request('/jobs', { ...command, payload: { ...payload, references: ['art'] } })).statusCode, 404);
-  const snapshot = JobSnapshot.parse((await f.request('/jobs')).json());
+  const snapshot = JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   assert.equal(snapshot.cursor, 0);
   assert.deepEqual(snapshot.chat.entries, []);
   assert.deepEqual(snapshot.jobs, []);
@@ -528,13 +532,13 @@ test('foreign artwork cannot be referenced from an owned project or recovered by
 
 const retry = { kind: 'retryElement', requestId: 'r1', elementId: 'left', issueId: 'flag' };
 
-test('two passes and a retry publish distinct reports for the same flaw', async t => {
+void test('two passes and a retry publish distinct reports for the same flaw', async t => {
   const f = await fixture(t);
   await artwork(f);
-  const source = (await f.request('/jobs', command)).json();
+  const source = bodyOf(await f.request('/jobs', command), JobView);
   const route = '/jobs/' + source.id + '/control';
   const pass = (progress: number) => runTurn(f.worker, fakeOperations, {
-    ...handler, async prepare() { return { kind: 'advance', progress, checkpoint: null }; },
+    ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress, checkpoint: null }; }); },
     publish(tx, job) {
       reportIssue(tx, job.projectId, job.id, { elementId: 'left', text: 'Check the edge' });
       publishResult(tx, job.projectId, job.id, { kind: 'concept', conceptId: 'art' });
@@ -542,12 +546,12 @@ test('two passes and a retry publish distinct reports for the same flaw', async 
   });
   await pass(0.5);
   await pass(1);
-  const state = async () => JobSnapshot.parse((await f.request('/jobs')).json());
+  const state = async () => JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   const reports = (snapshot: JobSnapshot) => snapshot.chat.entries.flatMap(({ jobId, message }) =>
     message.kind === 'issue' ? [{ jobId, ...message }] : []);
   const issueId = reports(await state())[1]!.issueId;
   const action = { ...retry, issueId };
-  const replacement = (await f.request(route, action)).json();
+  const replacement = bodyOf(await f.request(route, action), JobView);
   await pass(1);
   const saved = await state();
   const flags = reports(saved);
@@ -556,17 +560,17 @@ test('two passes and a retry publish distinct reports for the same flaw', async 
   assert.ok(flags.every(flag => flag.elementId === 'left' && flag.text === 'Check the edge'));
   assert.deepEqual(saved.jobs.map(job => [job.state, job.result?.kind]),
     [['completed', 'concept'], ['completed', 'concept']]);
-  assert.equal((await f.request(route, action)).json().id, replacement.id);
+  assert.equal(bodyOf(await f.request(route, action), JobView).id, replacement.id);
   assert.deepEqual(await state(), saved);
 });
 
 async function flaggedSource(f: Fixture, requestId: string) {
-  const source = (await f.request('/jobs', { ...command, requestId })).json();
+  const source = bodyOf(await f.request('/jobs', { ...command, requestId }), JobView);
   const issues = { first: '', second: '', right: '' };
   for (const pass of ['first', 'second'] as const) {
     await runTurn(f.worker, fakeOperations, {
       ...handler,
-      async prepare() { return { kind: 'advance', progress: pass === 'first' ? 0.5 : 1, checkpoint: null }; },
+      prepare() { return promiseOf(() => { return { kind: 'advance', progress: pass === 'first' ? 0.5 : 1, checkpoint: null }; }); },
       publish(tx, job) {
         const report = (elementId: string) => reportIssue(tx, job.projectId, job.id,
           { elementId, text: 'Check the edge' });
@@ -579,12 +583,12 @@ async function flaggedSource(f: Fixture, requestId: string) {
   return { route: '/jobs/' + source.id + '/control', issues };
 }
 
-test('concurrent reports share one active retry per source and element', async t => {
+void test('concurrent reports share one active retry per source and element', async t => {
   const f = await fixture(t);
   await artwork(f);
   const { route, issues } = await flaggedSource(f, 'source');
   const other = await flaggedSource(f, 'other');
-  const state = async () => JobSnapshot.parse((await f.request('/jobs')).json());
+  const state = async () => JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   const before = await state();
   const actions = [
     { ...retry, issueId: issues.first },
@@ -593,60 +597,60 @@ test('concurrent reports share one active retry per source and element', async t
   const results = await Promise.all(actions.map(action => f.request(route, action)));
   assert.deepEqual(results.map(r => r.statusCode).sort(), [200, 409]);
   const accepted = results.findIndex(r => r.statusCode === 200);
-  const original = results[accepted]!.json();
+  const original = bodyOf(results[accepted]!, JobView);
   const saved = await state();
   assert.equal(saved.jobs.length, before.jobs.length + 1);
   assert.equal(saved.chat.entries.length, before.chat.entries.length + 1);
-  assert.equal((await f.request(route, actions[accepted]!)).json().id, original.id);
+  assert.equal(bodyOf(await f.request(route, actions[accepted]), JobView).id, original.id);
   assert.deepEqual(await state(), saved);
   assert.equal((await f.request(route, { ...retry, requestId: 'right', issueId: issues.right,
     elementId: 'right' })).statusCode, 200);
   assert.equal((await f.request(other.route, { ...retry, requestId: 'another', issueId: other.issues.first })).statusCode, 200);
 
   await runTurn(f.worker, fakeOperations, { ...handler, publish() {} });
-  assert.equal((await f.request('/jobs/' + original.id)).json().state, 'completed');
-  assert.equal((await f.request(route, actions[1 - accepted]!)).statusCode, 200);
+  assert.equal(bodyOf(await f.request('/jobs/' + original.id), JobView).state, 'completed');
+  assert.equal((await f.request(route, actions[1 - accepted])).statusCode, 200);
   assert.equal((await f.request(route, { ...actions[accepted], requestId: 'duplicate' })).statusCode, 409);
 });
 
-test('a completed retry allows a new request for the same report and both IDs replay', async t => {
+void test('a completed retry allows a new request for the same report and both IDs replay', async t => {
   const f = await fixture(t);
   await artwork(f);
   const { route, issues } = await flaggedSource(f, 'source');
   const first = { ...retry, issueId: issues.first };
-  const original = (await f.request(route, first)).json();
+  const original = bodyOf(await f.request(route, first), JobView);
   await runTurn(f.worker, fakeOperations, { ...handler, publish() {} });
-  assert.equal((await f.request('/jobs/' + original.id)).json().state, 'completed');
+  assert.equal(bodyOf(await f.request('/jobs/' + original.id), JobView).state, 'completed');
   const second = { ...first, requestId: 'r2' };
   const next = await f.request(route, second);
   assert.equal(next.statusCode, 200);
-  assert.notEqual(next.json().id, original.id);
+  assert.notEqual(bodyOf(next, JobView).id, original.id);
   await f.restart();
-  const saved = (await f.request('/jobs')).json();
-  assert.equal((await f.request(route, first)).json().id, original.id);
-  assert.equal((await f.request(route, second)).json().id, next.json().id);
+  const saved = bodyOf(await f.request('/jobs'), JobSnapshot);
+  assert.equal(bodyOf(await f.request(route, first), JobView).id, original.id);
+  assert.equal(bodyOf(await f.request(route, second), JobView).id, bodyOf(next, JobView).id);
   assert.equal((await f.request(route, { ...first, requestId: 'r3' })).statusCode, 409);
   assert.deepEqual((await f.request('/jobs')).json(), saved);
 });
 
-test('another report cannot bypass a paused or interrupted retry', async t => {
+void test('another report cannot bypass a paused or interrupted retry', async t => {
   const f = await fixture(t);
   await artwork(f);
   const { route, issues } = await flaggedSource(f, 'source');
   const first = { ...retry, issueId: issues.first };
   const second = { ...retry, issueId: issues.second, requestId: 'r2' };
-  const job = (await f.request(route, first)).json();
+  const job = bodyOf(await f.request(route, first), JobView);
   const control = '/jobs/' + job.id + '/control';
-  assert.equal((await f.request(control, { kind: 'pause' })).json().state, 'paused');
+  assert.equal(bodyOf(await f.request(control, { kind: 'pause' }), JobView).state, 'paused');
   assert.equal((await f.request(route, second)).statusCode, 409);
   await f.request(control, { kind: 'resume' });
-  await runTurn(f.worker, { ...fakeOperations, async run() { throw new Error('lost'); } }, handler);
+  await runTurn(f.worker, { ...fakeOperations, run() { return promiseOf(() => { throw new Error('lost'); }); } }, handler);
   await f.restart();
-  assert.equal((await f.request(route, first)).json().state, 'interrupted');
+  assert.equal(bodyOf(await f.request(route, first), JobView).state, 'interrupted');
   assert.equal((await f.request(route, second)).statusCode, 409);
-  assert.equal((await f.request(control, { kind: 'dismiss', attempt: 1 })).json().state, 'cancelled');
+  assert.equal(bodyOf(await f.request(control, { kind: 'dismiss', attempt: 1 }), JobView).state, 'cancelled');
   assert.equal((await f.request(route, second)).statusCode, 200);
-  assert.equal((await f.request(route, first)).json().id, job.id);
+  assert.equal(bodyOf(await f.request(route, first), JobView).id, job.id);
 });
 
 async function endJob(f: Fixture, id: string, state: 'blocked' | 'failed' | 'cancelled') {
@@ -655,35 +659,35 @@ async function endJob(f: Fixture, id: string, state: 'blocked' | 'failed' | 'can
   } else {
     for (let i = 0; i < (state === 'failed' ? 3 : 1); i++) {
       await runTurn(f.worker, fakeOperations, {
-        ...handler, async prepare() { return { kind: state === 'failed' ? 'reject' : 'blocked' }; },
+        ...handler, prepare() { return promiseOf(() => { return { kind: state === 'failed' ? 'reject' : 'blocked' }; }); },
       });
     }
   }
-  assert.equal((await f.request('/jobs/' + id)).json().state, state);
+  assert.equal(bodyOf(await f.request('/jobs/' + id), JobView).state, state);
 }
 
 for (const state of ['blocked', 'failed', 'cancelled'] as const) {
-  test('replace a ' + state + ' retry without losing the original request receipt', async t => {
+  void test('replace a ' + state + ' retry without losing the original request receipt', async t => {
     const f = await fixture(t);
     await artwork(f);
-    const source = (await f.request('/jobs', command)).json();
+    const source = bodyOf(await f.request('/jobs', command), JobView);
     await runTurn(f.worker, fakeOperations, handler);
     const route = '/jobs/' + source.id + '/control';
-    const first = (await f.request(route, retry)).json();
+    const first = bodyOf(await f.request(route, retry), JobView);
     await endJob(f, first.id, state);
     const replacement = await f.request(route, { ...retry, requestId: 'r2' });
     assert.equal(replacement.statusCode, 200);
-    assert.notEqual(replacement.json().id, first.id);
-    assert.equal((await f.request(route, retry)).json().id, first.id);
+    assert.notEqual(bodyOf(replacement, JobView).id, first.id);
+    assert.equal(bodyOf(await f.request(route, retry), JobView).id, first.id);
     assert.equal((await f.request(route, { ...retry, requestId: 'r3' })).statusCode, 409);
   });
 
-  test('retry a flagged element after a usable pass ends ' + state, async t => {
+  void test('retry a flagged element after a usable pass ends ' + state, async t => {
     const f = await fixture(t);
     await artwork(f);
-    const source = (await f.request('/jobs', command)).json();
+    const source = bodyOf(await f.request('/jobs', command), JobView);
     await runTurn(f.worker, fakeOperations, {
-      ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: null }; },
+      ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: null }; }); },
     });
     const route = '/jobs/' + source.id + '/control';
     assert.equal((await f.request(route, retry)).statusCode, 409);
@@ -692,14 +696,14 @@ for (const state of ['blocked', 'failed', 'cancelled'] as const) {
   });
 }
 
-test('a cancelled job with only a build preview cannot start an element retry', async t => {
+void test('a cancelled job with only a build preview cannot start an element retry', async t => {
   const f = await fixture(t);
   await artwork(f);
-  const source = (await f.request('/jobs', command)).json();
+  const source = bodyOf(await f.request('/jobs', command), JobView);
   let issueId = '';
   await runTurn(f.worker, fakeOperations, {
     ...handler,
-    async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: null }; },
+    prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: null }; }); },
     publish(tx, job) {
       issueId = reportIssue(tx, job.projectId, job.id, { elementId: 'left', text: 'Preview only' });
       publishResult(tx, job.projectId, job.id, { kind: 'buildPreview', previews: ['art'] });
@@ -709,9 +713,9 @@ test('a cancelled job with only a build preview cannot start an element retry', 
   assert.equal((await f.request('/jobs/' + source.id + '/control', { ...retry, issueId })).statusCode, 409);
 });
 
-test('a flag without a usable result cannot be retried', async t => {
+void test('a flag without a usable result cannot be retried', async t => {
   const f = await fixture(t);
-  const source = (await f.request('/jobs', command)).json();
+  const source = bodyOf(await f.request('/jobs', command), JobView);
   await runTurn(f.worker, fakeOperations, {
     ...handler,
     publish(tx, job) {
@@ -722,14 +726,14 @@ test('a flag without a usable result cannot be retried', async t => {
   assert.equal((await f.request('/jobs/' + source.id + '/control', retry)).statusCode, 409);
 });
 
-test('uncertain source or replacement dispatches must be resolved before a new element request', async t => {
+void test('uncertain source or replacement dispatches must be resolved before a new element request', async t => {
   const f = await fixture(t);
   await artwork(f);
-  const source = (await f.request('/jobs', command)).json();
+  const source = bodyOf(await f.request('/jobs', command), JobView);
   const route = '/jobs/' + source.id + '/control';
-  const interrupt = () => runTurn(f.worker, { ...fakeOperations, async run() { throw new Error('lost'); } }, handler);
+  const interrupt = () => runTurn(f.worker, { ...fakeOperations, run() { return promiseOf(() => { throw new Error('lost'); }); } }, handler);
   await runTurn(f.worker, fakeOperations, {
-    ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: null }; },
+    ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: null }; }); },
   });
   await interrupt();
   assert.equal((await f.request(route, retry)).statusCode, 409);
@@ -737,15 +741,15 @@ test('uncertain source or replacement dispatches must be resolved before a new e
   assert.equal((await f.request(route, retry)).statusCode, 200);
   await interrupt();
   await f.restart();
-  assert.equal((await f.request(route, retry)).json().state, 'interrupted');
+  assert.equal(bodyOf(await f.request(route, retry), JobView).state, 'interrupted');
   assert.equal((await f.request(route, { ...retry, requestId: 'r2' })).statusCode, 409);
 });
 
-test('pause and resume during dispatch, repeat pause and cancel without extra journal events', async t => {
+void test('pause and resume during dispatch, repeat pause and cancel without extra journal events', async t => {
   const f = await fixture(t);
-  const job = (await f.request('/jobs', command)).json();
+  const job = bodyOf(await f.request('/jobs', command), JobView);
   const control = (kind: string) => f.request('/jobs/' + job.id + '/control', { kind });
-  const state = async () => (await f.request('/jobs')).json();
+  const state = async () => bodyOf(await f.request('/jobs'), JobSnapshot);
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const pending = runTurn(f.worker, { ...fakeOperations, async run(input, signal) {
@@ -755,12 +759,12 @@ test('pause and resume during dispatch, repeat pause and cancel without extra jo
   } }, handler);
   await started.promise;
   try {
-    assert.equal((await control('pause')).json().pauseRequested, true);
+    assert.equal(bodyOf(await control('pause'), JobView).pauseRequested, true);
     const paused = await state();
     assert.equal((await control('pause')).statusCode, 200);
     assert.deepEqual(await state(), paused);
-    assert.equal((await control('resume')).json().pauseRequested, false);
-    assert.equal((await control('cancel')).json().state, 'cancelled');
+    assert.equal(bodyOf(await control('resume'), JobView).pauseRequested, false);
+    assert.equal(bodyOf(await control('cancel'), JobView).state, 'cancelled');
     const cancelled = await state();
     assert.equal((await control('cancel')).statusCode, 200);
     assert.deepEqual(await state(), cancelled);
@@ -768,30 +772,32 @@ test('pause and resume during dispatch, repeat pause and cancel without extra jo
     finish.resolve();
     await pending;
   }
-  assert.equal((await state()).jobs[0].state, 'cancelled');
+  assert.equal((await state()).jobs[0]!.state, 'cancelled');
 });
 
-test('maximum multibyte and escaped prompts survive the bounded submission route', async t => {
+void test('maximum multibyte and escaped prompts survive the bounded submission route', async t => {
   const { request } = await fixture(t);
   for (const [requestId, prompt] of [['garden', '庭'.repeat(8192)], ['escaped', 'x' + '\u0001'.repeat(8191)]]) {
     const response = await request('/jobs', { requestId, payload: { ...payload, prompt } });
     assert.equal(response.statusCode, 201);
-    assert.equal((await request('/chat')).json().entries.at(-1).message.prompt, prompt);
+    const message = bodyOf(await request('/chat'), ChatPage).entries.at(-1)?.message;
+    assert.ok(message?.kind === 'prompt');
+    assert.equal(message.prompt, prompt);
   }
   assert.equal((await request('/jobs', { ...command, payload: { ...payload, prompt: 'x'.repeat(200000) } })).statusCode, 413);
   assert.equal((await request('/jobs/x/control', { kind: 'x'.repeat(18000) })).statusCode, 413);
 });
 
-test('scene revision and job results share the same project journal after migration', async t => {
+void test('scene revision and job results share the same project journal after migration', async t => {
   const f = await fixture(t);
   const { projectId, worker } = f;
-  const { sceneId } = (await f.request('')).json();
+  const { sceneId } = bodyOf(await f.request(''), ProjectBody);
   const ownerId = String(worker.read(tx => tx.get('SELECT owner_id FROM projects WHERE id = ?', projectId))!.owner_id);
   const { plan, command } = await seedArtwork(worker, f.dir, projectId, sceneId);
   const build = worker.write(tx => submitJob(tx, projectId, 'build', {
     kind: 'build', approval: plan, references: [],
   }));
-  const before = (await f.request('/scene')).json();
+  const before = bodyOf(await f.request('/scene'), SceneSnapshot);
   assert.equal(before.scene.state, 'unbuilt');
   const live = await stream(f, before.cursor);
   assert.throws(() => worker.write(tx => publishResult(tx, projectId, build.id, {
@@ -806,9 +812,9 @@ test('scene revision and job results share the same project journal after migrat
       });
     },
   });
-  const { scene, cursor } = (await f.request('/scene')).json();
+  const { scene, cursor } = bodyOf(await f.request('/scene'), SceneSnapshot);
   assert.equal(scene.state, 'built');
-  const state = JobSnapshot.parse((await f.request('/jobs')).json());
+  const state = JobSnapshot.parse(bodyOf(await f.request('/jobs'), JobSnapshot));
   assert.equal(state.cursor, cursor);
   assert.deepEqual(state.jobs[0]?.result, { kind: 'build', revisionId: scene.revisionId, previews: ['painting'] });
   assert.equal((await live.next())?.event.type, 'job');

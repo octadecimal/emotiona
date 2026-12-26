@@ -2,10 +2,20 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, test, type Frame, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { z } from 'zod';
+import { ApplyCandidate, JobSnapshot, JobView, SubmitRefinement } from '../../../../libs/scenaria/contracts/index.ts';
+import { CandidateBody, RefinementBody, SceneBody } from '../response.ts';
 import { steppedBasePrompt } from '../live-provider.ts';
 import { saveAndReread } from './reread.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+function marksRequest(value: unknown) {
+  const request = SubmitRefinement.parse(value);
+  const { change } = request.payload;
+  if (change.kind !== 'mask') throw new Error('Expected a mask refinement');
+  return { ...request, payload: { ...request.payload, change } };
+}
+
 async function signIn(page: Page, username: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill('test');
@@ -15,7 +25,8 @@ async function signIn(page: Page, username: string) {
 test('concept progress advances in place and reappears after reload', async ({ page }) => {
   const server = fork('tests/live-preview.ts', ['0', '--plate-first', '--concept-progress'], { execArgv: ['--import', 'tsx'] });
   try {
-    const [url] = await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]);
+    const address: unknown = (await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]))[0];
+    const url = z.string().parse(address);
     await page.goto(url);
     await signIn(page, 'artist');
     await page.getByLabel('Scene prompt').fill('A paper garden with a blue arch');
@@ -44,7 +55,8 @@ test('concept progress advances in place and reappears after reload', async ({ p
 test('a confirmed concept builds independent editable layers and reopens with the saved prop visibility', async ({ page }) => {
   const server = fork('tests/live-preview.ts', ['0', '--plate-first'], { execArgv: ['--import', 'tsx'] });
   try {
-    const [url] = await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]);
+    const address: unknown = (await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]))[0];
+    const url = z.string().parse(address);
     await page.goto(url);
     await signIn(page, 'artist');
     await page.getByLabel('Scene prompt').fill('A ceramic courtyard with copper trim, a clay jar and a bronze lantern');
@@ -102,7 +114,8 @@ async function withProject(page: Page, check: (server: ReturnType<typeof fork>, 
   args: string[] = []) {
   const server = fork('tests/live-preview.ts', args, { execArgv: ['--import', 'tsx'] });
   try {
-    const [url] = await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]);
+    const address: unknown = (await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]))[0];
+    const url = z.string().parse(address);
     await page.goto(url);
     await signIn(page, 'artist');
     await page.getByRole('button', { name: /Lantern garden/ }).click();
@@ -308,12 +321,17 @@ test('an unconfirmed sign-out hides an unsaved scene until its owner explicitly 
 // Keep the real bitmap so the test can verify disposal even after a retry.
 function stallDecode() {
   const deadline = new AbortController();
-  const timeout = AbortSignal.timeout;
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
   AbortSignal.timeout = ms => ms === 15000 ? deadline.signal : timeout(ms);
-  const decode = window.createImageBitmap;
+  const decode = window.createImageBitmap.bind(window);
   window.createImageBitmap = new Proxy(decode, {
     apply(target, receiver, args) {
-      const result: Promise<ImageBitmap> = Reflect.apply(target, receiver, args);
+      const decoded: unknown = Reflect.apply(target, receiver, args);
+      if (!(decoded instanceof Promise)) throw new Error('Expected an image promise');
+      const result = decoded.then((value: unknown) => {
+        if (!(value instanceof ImageBitmap)) throw new Error('Expected an image bitmap');
+        return value;
+      });
       if (!(args[0] instanceof Blob)) return result;
       window.createImageBitmap = decode;
       AbortSignal.timeout = timeout;
@@ -474,7 +492,7 @@ test('a confirmed mask cannot be submitted twice after a privacy interruption', 
     const submit = button(page, 'Refine marked area');
     const writes: string[] = [];
     await page.route('**/refinements', async route => {
-      writes.push(route.request().postDataJSON().requestId);
+      writes.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
       const response = await route.fetch();
       committed.resolve();
       await held.promise;
@@ -530,7 +548,7 @@ test('mask edits made while saving survive a late receipt', async ({ page }) => 
     await submit.click();
     const result = await send;
     expect(result.ok()).toBe(true);
-    expect(result.request().postDataJSON().payload.change.marks.map((m: { mode: string }) => m.mode))
+    expect(marksRequest(result.request().postDataJSON()).payload.change.marks.map((m: { mode: string }) => m.mode))
       .toEqual(['keep', 'remove']);
   });
 });
@@ -694,7 +712,7 @@ for (const state of ['cancelled', 'blocked', 'failed'] as const) {
       const ids: string[] = [];
       const receipt = Promise.withResolvers<void>();
       await page.route('**/refinements', async route => {
-        ids.push(route.request().postDataJSON().requestId);
+        ids.push(z.object({ requestId: z.string() }).parse(route.request().postDataJSON()).requestId);
         if (ids.length === 3) {
           const response = await route.fetch();
           await receipt.promise;
@@ -754,13 +772,13 @@ test('a lost upgrade receipt for a cancelled job requires a fresh confirmation',
     await button(page, 'Left lantern').click();
     const first = page.waitForResponse('**/control');
     await button(page, 'Retry element').click();
-    const original = (await (await first).json()).id;
+    const original = JobView.parse(await (await first).json()).id;
     const blocked = once(server, 'message');
     server.send('block-old');
     await blocked;
     const ids: string[] = [];
     await page.route('**/control', async route => {
-      const body = route.request().postDataJSON();
+      const body = z.looseObject({ requestId: z.string(), upgradeOf: z.string().optional() }).parse(route.request().postDataJSON());
       if (body.upgradeOf !== original) return route.continue();
       ids.push(body.requestId);
       if (ids.length > 1) return route.continue();
@@ -796,8 +814,8 @@ for (const kind of ['mask', 'retry'] as const) {
       await button(page, kind === 'mask' ? 'Refine marked area' : 'Retry element').click();
       const response = await first;
       expect(response.ok()).toBe(true);
-      const original = response.request().postDataJSON();
-      const blockedId = (await response.json()).id;
+      const original = z.looseObject({ requestId: z.string() }).parse(response.request().postDataJSON());
+      const blockedId = JobView.parse(await response.json()).id;
       const blocked = once(server, 'message');
       server.send('block-old');
       await blocked;
@@ -818,8 +836,8 @@ for (const kind of ['mask', 'retry'] as const) {
       const latest = await upgraded;
       expect(latest.ok()).toBe(true);
       expect(writes).toEqual([response.url()]);
-      const body = latest.request().postDataJSON();
-      const upgradeId = (await latest.json()).id;
+      const body = z.looseObject({ requestId: z.string() }).parse(latest.request().postDataJSON());
+      const upgradeId = JobView.parse(await latest.json()).id;
       expect(body.requestId).not.toBe(original.requestId);
       expect(body).toEqual({ ...original, workflow: 'latest', requestId: body.requestId, upgradeOf: blockedId });
       const details = await reloadAndRead(page, '/refinements/' + blockedId);
@@ -842,8 +860,8 @@ for (const kind of ['mask', 'retry'] as const) {
       await button(page, 'Use latest workflow').click();
       const next = await replacement;
       expect(next.ok()).toBe(true);
-      expect(next.request().postDataJSON().upgradeOf).toBe(blockedId);
-      expect((await next.json()).id).not.toBe(upgradeId);
+      expect(z.object({ upgradeOf: z.string() }).parse(next.request().postDataJSON()).upgradeOf).toBe(blockedId);
+      expect(JobView.parse(await next.json()).id).not.toBe(upgradeId);
       await button(page, 'Cancel job').click();
       await expect(button(page, 'Use latest workflow')).toBeEnabled();
     });
@@ -852,11 +870,11 @@ for (const kind of ['mask', 'retry'] as const) {
 
 test('a blocked workflow upgrade requires explicit choice and uses a new request', async ({ page }) => {
   await withProject(page, async () => {
-    const job = { id: 'blocked-prompt', state: 'blocked', requestId: 'old', attempt: 1, warning: null,
+    const job: JobView = { id: 'blocked-prompt', state: 'blocked', requestId: 'old', attempt: 1, warning: null,
       progress: 0, result: null, pauseRequested: false };
     await page.route('**/jobs', async route => {
       const response = await route.fetch();
-      const snapshot = await response.json();
+      const snapshot = JobSnapshot.parse(await response.json());
       snapshot.jobs.push(job);
       snapshot.chat.entries.push({ sequence: snapshot.cursor, jobId: job.id, requestId: 'old', attempt: 1,
         message: { kind: 'prompt', elementId: 'left', prompt: 'Amber' } });
@@ -873,7 +891,7 @@ test('a blocked workflow upgrade requires explicit choice and uses a new request
     } }));
     const submissions: { requestId: string }[] = [];
     await page.route('**/refinements', route => {
-      submissions.push(route.request().postDataJSON());
+      submissions.push(z.looseObject({ requestId: z.string() }).parse(route.request().postDataJSON()));
       return route.fulfill({ json: { ...job, state: 'queued' } });
     });
     await page.reload();
@@ -911,7 +929,7 @@ test('whole-prop color keeps the same pivot across comparison, Apply and reopeni
     await expect(compare).toBeVisible({ timeout: 8000 });
     const response = page.waitForResponse(r => r.url().includes('/candidates/') && r.request().method() === 'GET');
     await compare.click();
-    const item = await (await response).json();
+    const item = CandidateBody.parse(await (await response).json());
     expect(item).toMatchObject({ pivot: { x: 13 }, artwork: {
       workflow: { id: 'guided-color', version: 'v1' }, variant: { maskId: 'left-cutout' },
     } });
@@ -943,9 +961,9 @@ test('a prompted candidate retains its generated base through comparison, Apply 
     await expect(variant).toHaveValue('left-1');
     const comparison = page.waitForResponse(r => r.url().includes('/candidates/') && r.request().method() === 'GET');
     await compare.click();
-    const { artwork } = await (await comparison).json();
+    const { artwork } = CandidateBody.parse(await (await comparison).json());
     expect(artwork.workflow).toEqual({ id: 'flux-variant', version: 'v4' });
-    expect(artwork.settings.settings.restoredSupportPixels).toBeGreaterThan(0);
+    expect(z.object({ restoredSupportPixels: z.number() }).parse(artwork.settings.settings).restoredSupportPixels).toBeGreaterThan(0);
 
     await button(page, 'Isolated').click();
     await button(page, 'In scene').click();
@@ -990,13 +1008,13 @@ test('source corrections and prompted candidates follow the selected instance at
     await expect(button(page, 'Undo mark')).toBeEnabled();
     const submitted = page.waitForRequest(r => r.url().endsWith('/refinements'));
     await button(page, 'Refine marked area').click();
-    const request = (await submitted).postDataJSON();
+    const request = marksRequest((await submitted).postDataJSON());
     expect(request).toMatchObject({ sourceId: 'painting', maskId: 'left-cutout',
       payload: { kind: 'refine', variantId: 'left-1', elementId: 'left', change: { kind: 'mask' } } });
     expect(request.payload.change.marks.map((m: { mode: string }) => m.mode)).toEqual(['keep', 'remove']);
     for (const mark of request.payload.change.marks) {
-      expect(Math.abs(mark.points[0].x - 26)).toBeLessThan(1);
-      expect(Math.abs(mark.points[0].y - 104)).toBeLessThan(1);
+      expect(Math.abs(mark.points[0]!.x - 26)).toBeLessThan(1);
+      expect(Math.abs(mark.points[0]!.y - 104)).toBeLessThan(1);
     }
     await expect(page.getByLabel('Artwork variant')).toHaveValue('left-1');
     server.send('finish');
@@ -1013,7 +1031,7 @@ test('source corrections and prompted candidates follow the selected instance at
     await zoom.fill('2');
     await expect(canvas).toHaveAttribute('width', '160');
     await expect(divider).toHaveAttribute('aria-valuenow', '21');
-    expect(await original!.evaluate(c => c.isConnected)).toBe(true);
+    expect(await original.evaluate(c => c.isConnected)).toBe(true);
     await saveAndReread(page, () => button(page, 'Apply candidate').click());
     const variant = page.getByLabel('Artwork variant');
     await expect(variant).toHaveValue(/^(?!left-1$).+/);
@@ -1080,10 +1098,10 @@ test('a lost Apply reply replays exactly once and the retained candidate can be 
     async function editAndSync(edit: () => Promise<unknown>) {
       const revision = page.waitForResponse('**/scene/commands').then(async response => {
         expect(response.ok()).toBe(true);
-        return (await response.json()).scene.revisionId;
+        return SceneBody.parse(await response.json()).scene.revisionId;
       });
       await Promise.all([revision, page.waitForResponse(async response =>
-        response.url().endsWith('/scene') && (await response.json()).scene.revisionId === await revision), edit()]);
+        response.url().endsWith('/scene') && SceneBody.parse(await response.json()).scene.revisionId === await revision), edit()]);
       await expect(page.getByText('Saved', { exact: true })).toBeVisible();
     }
     await editAndSync(() => button(page, 'Undo').click());
@@ -1096,7 +1114,7 @@ test('a lost Apply reply replays exactly once and the retained candidate can be 
       await movePivot(parent);
       const loaded = page.waitForResponse('**/candidates/' + chosen);
       await button(page, 'Compare candidate 1').click();
-      const { artwork, pivot: reviewed, currentRevision } = await (await loaded).json();
+      const { artwork, pivot: reviewed, currentRevision } = CandidateBody.parse(await (await loaded).json());
       const { output, region } = artwork.variant.crop;
       // The original starts at source x=6. Map its anchor into the candidate crop.
       const expected = manual ?? (6 + parent - region.x) * output.width / region.width;
@@ -1115,7 +1133,7 @@ test('a lost Apply reply replays exactly once and the retained candidate can be 
       await expect(variant).toHaveValue(chosen);
       expect(Number(await pivot.inputValue())).toBeCloseTo(expected);
       await expect.poll(async () => (await pixels()).equals(before)).toBe(true);
-      return artwork.variant.pivot.x as number;
+      return artwork.variant.pivot.x;
     }
     const inferred = await compareAndApply(13);
     expect(inferred).not.toBe(20);
@@ -1149,9 +1167,9 @@ test('a plate warning offers independent regeneration alongside Local fill', asy
     const response = await submitted;
     expect(response.ok()).toBe(true);
     expect(response.request().postDataJSON()).toMatchObject({ strategy: 'inpaint', elementId: 'plate' });
-    const job = await response.json();
+    const job = JobView.parse(await response.json());
     const details = await page.request.get(response.url().split('/jobs/')[0] + '/refinements/' + job.id);
-    expect((await details.json()).workflow).toEqual({ id: 'flux-empty', version: 'v2' });
+    expect(RefinementBody.parse(await details.json()).workflow).toEqual({ id: 'flux-empty', version: 'v2' });
   }, ['0', '--plate-warning']);
 });
 
@@ -1193,9 +1211,9 @@ test('a lock applied while retrying survives both declined and confirmed overrid
     await expect(page.getByText(/Replacement not applied/)).toBeVisible();
     await expect(button(page, 'Lock Left lantern')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByLabel('Artwork variant')).toHaveValue('left-1');
-    const attempts: { requestId: string; revisionId: string; confirmation?: string }[] = [];
+    const attempts: z.infer<typeof ApplyCandidate>[] = [];
     page.on('request', r => {
-      if (r.url().endsWith('/candidates/apply')) attempts.push(r.postDataJSON());
+      if (r.url().endsWith('/candidates/apply')) attempts.push(ApplyCandidate.parse(r.postDataJSON()));
     });
     await button(page, 'Compare candidate 1').click();
     page.once('dialog', dialog => dialog.accept());
@@ -1218,11 +1236,11 @@ test('a lock applied while retrying survives both declined and confirmed overrid
 
 test('a late comparison cannot steal selection or apply over a newer placement', async ({ page }) => {
   await withProject(page, async () => {
-    const job = { id: 'variant', state: 'completed', requestId: 'prompt', attempt: 1, warning: null,
+    const job: JobView = { id: 'variant', state: 'completed', requestId: 'prompt', attempt: 1, warning: null,
       progress: 1, result: { kind: 'candidate', elementId: 'left', variantId: 'left-2' }, pauseRequested: false };
     await page.route('**/jobs', async route => {
       const response = await route.fetch();
-      const snapshot = await response.json();
+      const snapshot = JobSnapshot.parse(await response.json());
       snapshot.jobs.push(job);
       await route.fulfill({ json: snapshot });
     });
@@ -1231,8 +1249,8 @@ test('a late comparison cannot steal selection or apply over a newer placement',
     let attempts = 0;
     await page.route('**/candidates/left-2', async route => {
       const response = await page.request.get(route.request().url().replace('/candidates/left-2', '/scene'));
-      const { scene } = await response.json();
-      const variant = { ...scene.variants[0], id: 'left-2' };
+      const { scene } = SceneBody.parse(await response.json());
+      const variant = { ...scene.variants[0]!, id: 'left-2' };
       if (++attempts === 1) {
         requested.resolve();
         await release.promise;
@@ -1304,11 +1322,12 @@ test('automatic replacement during masking suspends the old marks and keeps revi
 test('a hierarchy flag uses the latest report and exits History comparison', async ({ page }) => {
   await withProject(page, async () => {
     await page.route('**/jobs', async route => {
-      const snapshot = await (await route.fetch()).json();
-      const prior = snapshot.chat.entries.find((e: { message: { kind: string } }) => e.message.kind === 'issue');
+      const snapshot = JobSnapshot.parse(await (await route.fetch()).json());
+      const prior = snapshot.chat.entries.find(e => e.message.kind === 'issue');
+      if (prior?.message.kind !== 'issue') throw new Error('Expected an issue in the fixture');
       snapshot.chat.entries.push({ ...prior, sequence: snapshot.cursor, message: { ...prior.message,
         issueId: 'new', text: 'Inspect the new glow.', region: { x: 275, y: 80, width: 30, height: 26 } } });
-      snapshot.jobs.push({ ...snapshot.jobs[0], id: 'refine', requestId: 'refine', result: null,
+      snapshot.jobs.push({ ...snapshot.jobs[0]!, id: 'refine', requestId: 'refine', result: null,
         state: 'waiting', progress: 0 });
       await route.fulfill({ json: snapshot });
     });
@@ -1347,8 +1366,8 @@ test('a hierarchy flag uses the latest report and exits History comparison', asy
 test('earlier Chat issues keep their focused comparison and retry controls', async ({ page }) => {
   await withProject(page, async () => {
     await page.route('**/jobs', async route => {
-      const snapshot = await (await route.fetch()).json();
-      const last = snapshot.chat.entries.at(-1);
+      const snapshot = JobSnapshot.parse(await (await route.fetch()).json());
+      const last = snapshot.chat.entries.at(-1)!;
       snapshot.chat = { before: last.sequence, entries: [last] };
       await route.fulfill({ json: snapshot });
     });
@@ -1365,8 +1384,8 @@ test('earlier Chat issues keep their focused comparison and retry controls', asy
 test('a failed identity check keeps unsaved work hidden until the same session is verified', async ({ page }) => {
   await withProject(page, async () => {
     await page.route('**/jobs', async route => {
-      const snapshot = await (await route.fetch()).json();
-      snapshot.jobs.push({ ...snapshot.jobs[0], id: 'uncertain', requestId: 'retry', result: null,
+      const snapshot = JobSnapshot.parse(await (await route.fetch()).json());
+      snapshot.jobs.push({ ...snapshot.jobs[0]!, id: 'uncertain', requestId: 'retry', result: null,
         state: 'interrupted', warning: 'This operation might have run.' });
       await route.fulfill({ json: snapshot });
     });
@@ -1439,9 +1458,9 @@ test('a retry candidate compares its own registered lighting without changing se
     });
     const details = page.waitForResponse(r => r.ok() && r.request().method() === 'GET' && r.url().includes('/candidates/'));
     await button(page, 'Compare candidate 1').click();
-    const { artwork: { variant } } = await (await details).json();
+    const { artwork: { variant } } = CandidateBody.parse(await (await details).json());
     await expect(page.getByRole('separator', { name: 'Compare scenes' })).toBeVisible();
-    expect(files).toEqual(expect.arrayContaining([variant.id, variant.effects.glow, variant.effects.shadow]));
+    expect(files).toEqual(expect.arrayContaining([variant.id, variant.effects!.glow, variant.effects!.shadow]));
     await expect(button(page, 'Apply candidate')).toBeEnabled();
     await button(page, 'Done reviewing').click();
     await expect(page.getByLabel('Artwork variant')).toHaveValue('left-1');

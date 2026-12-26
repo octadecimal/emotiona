@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hash } from '@node-rs/argon2';
+import { bodyOf, SessionToken } from './response.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import 'tsx/esm';
@@ -26,7 +27,7 @@ export async function conceptFixture(buildEnabled = true) {
     const guest = await api.inject('/session');
     function headers(reply: typeof guest) {
       return { origin, cookie: String(reply.headers['set-cookie']).split(';')[0]!,
-        'x-csrf-token': String(reply.json().csrfToken) };
+        'x-csrf-token': bodyOf(reply, SessionToken).csrfToken };
     }
     const login = await api.inject({ method: 'POST', url: '/session', headers: headers(guest),
       payload: { username, password } });

@@ -307,7 +307,7 @@ test('a build shows saved layers, then a scene with these layers, flags and repa
     await expect(stopped).toHaveText('Reel frame · biref-cut v4The result failed the artwork or opening checks.', { timeout: 20_000 });
     await expect(page.getByRole('status').filter({ hasText: /^Blocked$/ })).toBeVisible();
     await expect(button(page, 'Compare candidate 1')).toHaveCount(0);
-    const retried = [...before, ...Array(2).fill(expect.stringContaining('Element retry requested'))];
+    const retried = [...before, ...Array.from({ length: 2 }, () => expect.stringContaining('Element retry requested'))];
     expect(await entries('blocked')).toEqual(retried);
     await expect(button(page, 'Retry element')).toBeEnabled();
 

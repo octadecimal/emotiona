@@ -24,12 +24,14 @@ async function open(page: Page, search = '') {
   const attempts: string[] = [];
   await page.addInitScript(() => {
     const used: string[] = [];
-    Object.assign(window, { storageUsed: used });
+    window.scenariaTestStorageUsed = used;
     for (const name of ['getItem', 'setItem', 'removeItem', 'clear', 'key'] as const) {
-      const original = Storage.prototype[name] as (...values: string[]) => unknown;
+      const original: unknown = Reflect.get(Storage.prototype, name);
+      if (typeof original !== 'function') throw new Error('Expected a storage method');
       Object.assign(Storage.prototype, { [name](this: Storage, ...values: string[]) {
         used.push(name + ' ' + values.join(' '));
-        return original.apply(this, values);
+        const value: unknown = Reflect.apply(original, this, values);
+        return value;
       } });
     }
   });
@@ -47,7 +49,7 @@ async function open(page: Page, search = '') {
   await expect(button(page, 'Stone urn')).toBeVisible();
   return {
     attempts,
-    storage: () => page.evaluate(() => ({ used: (window as unknown as { storageUsed: string[] }).storageUsed, kept: localStorage.length })),
+    storage: () => page.evaluate(() => ({ used: window.scenariaTestStorageUsed, kept: localStorage.length })),
   };
 }
 const status = (page: Page, text: string) => expect(page.locator('.workbench-bar').getByText(text, { exact: true })).toBeVisible();

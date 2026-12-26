@@ -5,7 +5,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { preview } from 'vite';
 import sharp from 'sharp';
-import { ConfirmPlan, JobControl, SubmitJob, type JobSnapshot, type JobView } from '../../../libs/scenaria/contracts/index.ts';
+import { z } from 'zod';
+import { ConceptDraft, ConfirmPlan, EditPlan, JobControl, SubmitJob, type JobSnapshot, type JobView } from '../../../libs/scenaria/contracts/index.ts';
 import { retryWarning } from '../../../libs/scenaria/queue/index.ts';
 import { approval, syntheticImages } from '../../../libs/scenaria/testing/index.ts';
 import type { Concepts, Project } from '../studio/home/http.ts';
@@ -56,10 +57,13 @@ export async function homePreview(port: number, beforeSignOut?: () => Promise<vo
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const [root, projectId = '', resource, item, action] = req.url!.split('?')[0]!.slice(1).split('/');
-    const cookies = Object.fromEntries((req.headers.cookie ?? '').split('; ').map(pair => pair.split('=')));
+    const cookies = Object.fromEntries((req.headers.cookie ?? '').split('; ').map(pair => {
+      const [name, value] = pair.split('=');
+      return [name!, value] as const;
+    }));
     const guest = cookies['preview15-guest'] || randomUUID();
     const auth = cookies['preview15-session'];
-    const owner = sessions.get(auth);
+    const owner = auth === undefined ? undefined : sessions.get(auth);
     const csrfToken = owner ? auth : guest;
     const send = (data: unknown, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -71,21 +75,26 @@ export async function homePreview(port: number, beforeSignOut?: () => Promise<vo
     if (req.method !== 'GET' && (req.headers['x-csrf-token'] !== csrfToken || !cookies['preview15-guest'])) {
       return send({}, 403);
     }
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const body = post ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      if (!Buffer.isBuffer(chunk)) throw new Error('Expected a binary request body');
+      chunks.push(chunk);
+    }
+    const body: unknown = post ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
     if (root === 'session') {
       if (post) {
-        if (body.password !== 'test' || !body.username) return send({}, 401);
+        const credentials = z.object({ username: z.string().min(1), password: z.literal('test') }).safeParse(body);
+        if (!credentials.success) return send({}, 401);
+        const { username } = credentials.data;
         const token = randomUUID();
-        sessions.delete(auth);
-        sessions.set(token, body.username);
+        if (auth !== undefined) sessions.delete(auth);
+        sessions.set(token, username);
         cookie('session', token);
-        return send({ account: { id: body.username, username: body.username }, csrfToken: token });
+        return send({ account: { id: username, username }, csrfToken: token });
       }
       if (req.method === 'DELETE') {
         await beforeSignOut?.();
-        sessions.delete(auth);
+        if (auth !== undefined) sessions.delete(auth);
         return send(null, 204);
       }
       if (!cookies['preview15-guest']) cookie('guest', guest);
@@ -94,8 +103,9 @@ export async function homePreview(port: number, beforeSignOut?: () => Promise<vo
     if (!owner) return send({}, 401);
     const mine = [...examples.values()].filter(example => example.owner === owner);
     if (root === 'concepts' && post) {
-      const project = { projectId: randomUUID(), sceneId: randomUUID(), name: body.payload.prompt.slice(0, 60) };
-      const example = mine.find(row => row.snapshot.jobs[0]?.requestId === body.requestId) ?? {
+      const command = SubmitJob.parse(body);
+      const project = { projectId: randomUUID(), sceneId: randomUUID(), name: command.payload.prompt.slice(0, 60) };
+      const example = mine.find(row => row.snapshot.jobs[0]?.requestId === command.requestId) ?? {
         owner, project, snapshot: { projectId: project.projectId, jobs: [], chat: { entries: [], before: null }, cursor: 0 },
         concepts: { directions: [], current: null }, streams: new Set<ServerResponse>(), buildEnabled: false,
       };
@@ -143,29 +153,33 @@ export async function homePreview(port: number, beforeSignOut?: () => Promise<vo
     if (current) current.canEdit = !current.job || ['blocked', 'failed', 'cancelled'].includes(current.job.state);
     if (!post) return send(concepts);
     if (item === 'edit') {
-      if (!current?.canEdit || current.frozen.approval.approvalId !== body.approvalId) return send({}, 409);
-      const saved = concepts.directions.find(row => row.plan.approvalId === body.approvalId)!;
+      const command = EditPlan.safeParse(body).data;
+      if (!current?.canEdit || current.frozen.approval.approvalId !== command?.approvalId) return send({}, 409);
+      const saved = concepts.directions.find(row => row.plan.approvalId === command.approvalId)!;
       saved.plan = { ...saved.plan, approvalId: randomUUID(), planRevision: saved.plan.planRevision + 1 };
       concepts.current = null;
       return send(saved);
     }
-    const draft = concepts.directions.find(row => row.plan.conceptId === (body.conceptId ?? body.plan?.conceptId));
+    const proposal = item === 'draft' ? ConceptDraft.safeParse(body).data : undefined;
+    const confirmation = item === 'confirm' ? ConfirmPlan.safeParse(body).data : undefined;
+    const conceptId = proposal?.plan.conceptId ?? confirmation?.conceptId;
+    const draft = concepts.directions.find(row => row.plan.conceptId === conceptId);
     if (!draft || (concepts.current && (item !== 'confirm'
       || concepts.current.frozen.approval.conceptId !== draft.plan.conceptId))) return send({}, 409);
-    if (item === 'draft') {
-      if (body.plan.approvalId !== draft.plan.approvalId) return send({}, 409);
-      const plan = { ...body.plan, planRevision: body.plan.planRevision + 1 };
-      if (isDeepStrictEqual({ ...body, plan }, draft)) return send(draft);
-      if (body.plan.planRevision !== draft.plan.planRevision) return send({}, 409);
+    if (proposal) {
+      if (proposal.plan.approvalId !== draft.plan.approvalId) return send({}, 409);
+      const plan = { ...proposal.plan, planRevision: proposal.plan.planRevision + 1 };
+      if (isDeepStrictEqual({ ...proposal, plan }, draft)) return send(draft);
+      if (proposal.plan.planRevision !== draft.plan.planRevision) return send({}, 409);
       draft.plan = plan;
       return send(draft);
     }
-    if (item === 'confirm' && ConfirmPlan.parse(body).planRevision === draft.plan.planRevision) {
+    if (confirmation && confirmation.planRevision === draft.plan.planRevision) {
       concepts.current ??= { frozen: { kind: 'build', approval: draft.plan, references: [] },
         job: null, canEdit: !example.buildEnabled };
       if (example.buildEnabled && !concepts.current.job) {
         concepts.current.canEdit = false;
-        concepts.current.job = { id: randomUUID(), requestId: body.requestId, state: 'queued', progress: 0,
+        concepts.current.job = { id: randomUUID(), requestId: confirmation.requestId, state: 'queued', progress: 0,
           attempt: 1, pauseRequested: false, result: null, warning: null };
         snapshot.jobs.push(concepts.current.job);
       }

@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,8 @@ if (!('output' in output)) throw new Error('Expected a Workbench demo bundle');
 const script = output.output.filter(file => file.type === 'chunk').map(file => file.code).join('\n');
 const css = output.output.flatMap(file => file.type === 'asset' && file.fileName.endsWith('.css') ? [file.source] : []).join('\n');
 const brand = await readFile(new URL('../studio/public/assets/scenaria-icon.svg', import.meta.url));
-const server = createServer(async (request, response) => {
+const server = createServer((request, response) => { void serve(request, response); });
+async function serve(request: IncomingMessage, response: ServerResponse) {
   if (request.method !== 'GET') {
     response.writeHead(405, { Allow: 'GET', 'Cache-Control': 'no-store' });
     response.end();
@@ -64,7 +65,7 @@ const server = createServer(async (request, response) => {
   }
   response.writeHead(body === undefined ? 404 : 200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   response.end(body);
-});
+}
 const stopFile = join(mkdtempSync(join(tmpdir(), 'scenaria-workbench-')), 'stop');
 const timer = setInterval(() => { if (existsSync(stopFile)) close(); }, 500);
 let closing = false;

@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url';
 import { hash } from '@node-rs/argon2';
 import { preview } from 'vite';
 import { openApiDatabase } from '../api/database.ts';
-import type { createApi as CreateApi } from '../api/http.ts';
 import { creativeWorker } from '../worker/creative.ts';
 import { runWorker, type Handler } from '../worker/runner.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
@@ -33,8 +32,7 @@ export async function redesignPreview(port = 0, plannedSeeds?: readonly number[]
   const defaultRouting = mode === 'default-routing';
   const family = localComparison || defaultRouting ? undefined : mode;
   // Use the packaged API entry point so Playwright need not transpile decorators.
-  const apiModule = new URL('../dist/node/apps/scenaria/api/http.js', import.meta.url);
-  const { createApi } = await import(apiModule.href) as { createApi: typeof CreateApi };
+  const { createApi } = await import('../dist/node/apps/scenaria/api/http.js');
   const origin = 'http://127.0.0.1:' + (port || await freePort());
   const path = mkdtempSync(join(tmpdir(), 'scenaria-redesign-'));
   const artworkRoot = join(path, 'art');
@@ -50,7 +48,11 @@ export async function redesignPreview(port = 0, plannedSeeds?: readonly number[]
       const results = await Promise.allSettled([api?.close(), ui?.close(), fixture?.close()]);
       db?.close();
       rmSync(path, { recursive: true, force: true });
-      await Promise.all(results.map(result => result.status === 'rejected' ? Promise.reject(result.reason) : undefined));
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) {
+        const reason: unknown = failure.reason;
+        await Promise.reject(reason instanceof Error ? reason : new Error('Preview cleanup failed', { cause: reason }));
+      }
     }
   };
   try {
@@ -138,7 +140,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const timer = setInterval(() => {
     if (existsSync(join(stack.path, 'stop'))) void close();
   }, 250);
-  process.once('SIGINT', close);
-  process.once('SIGTERM', close);
+  process.once('SIGINT', () => { void close(); });
+  process.once('SIGTERM', () => { void close(); });
   await stack.loop.catch(async error => { await close(); throw error; });
 }

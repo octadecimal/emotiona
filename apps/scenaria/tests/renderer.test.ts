@@ -3,7 +3,7 @@ import test from 'node:test';
 import { conceptView, layerPath, sceneView } from '../../../libs/scenaria/renderer/views.ts';
 import { approval, scene } from '../../../libs/scenaria/testing/index.ts';
 
-test('review covers only the measured opening and shares fractional cell boundaries with the scene', () => {
+void test('review covers only the measured opening and shares fractional cell boundaries with the scene', () => {
   const doc = scene();
   doc.grid.opening.width = 203;
   const { conceptId, source } = approval;
@@ -15,7 +15,7 @@ test('review covers only the measured opening and shares fractional cell boundar
   assert.throws(() => conceptView(conceptId, { width: 262, height: 180 }, doc.grid), /Opening/);
 });
 
-test('isolation keeps a nested subtree in world space, including group opacity and linked effects', () => {
+void test('isolation keeps a nested subtree in world space, including group opacity and linked effects', () => {
   const doc = scene(true);
   const layout = doc.layouts.landscape;
   layout.safeArea = { x: 8, y: 4, width: 304, height: 172 };

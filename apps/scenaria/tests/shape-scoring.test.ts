@@ -21,7 +21,7 @@ function block(width: number, height: number, cut: number[][], extra: number[][]
   return { ...size, alpha };
 }
 
-test('a pedestal needs its width relative to the statue, two steps and no smear', () => {
+void test('a pedestal needs its width relative to the statue, two steps and no smear', () => {
   const original = { statue: { left: 20, right: 120 }, pedestal: { left: 10, right: 130 } };
   const marked = (statue: number, pedestal: number, steps = 2, smeared = false) =>
     scorePedestal(original, { statue: { left: 0, right: statue }, pedestal: { left: 0, right: pedestal }, steps, smeared });
@@ -33,7 +33,7 @@ test('a pedestal needs its width relative to the statue, two steps and no smear'
   assert.equal(marked(200, 240).gain, 1);
 });
 
-test('a leaf needs its direction, length and area', () => {
+void test('a leaf needs its direction, length and area', () => {
   const fruit = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
   const stem = { left: 48, right: 52 };
   const leaf = (tip: number, half: number) => {
@@ -54,7 +54,7 @@ test('a leaf needs its direction, length and area', () => {
   }
 });
 
-test('a handle needs a hole in the finished cutout on each side', () => {
+void test('a handle needs a hole in the finished cutout on each side', () => {
   const urn = [
     '..............',
     '.####....####.',
@@ -75,7 +75,7 @@ test('a handle needs a hole in the finished cutout on each side', () => {
   assert.equal(scoreHandles({ ...marks, holes: { left: marks.holes.left } }, drawing(urn)).pass, false);
 });
 
-test('handles need two different holes, each large enough, and the span', () => {
+void test('handles need two different holes, each large enough, and the span', () => {
   const marks = (total: number) => ({ body: { left: 0, right: 1000 }, total: { left: 0, right: total },
     holes: { left: { left: 1, right: 12, top: 1, bottom: 21 }, right: { left: 40, right: 51, top: 1, bottom: 21 } } });
   // The block is 1,000 pixels, so three clear ones reach 0.3% of what is left.
@@ -89,7 +89,7 @@ test('handles need two different holes, each large enough, and the span', () => 
   assert.deepEqual(scoreHandles(shared, block(50, 20, [[20, 8, 6, 2]])), { span: 1.3, left: true, right: true, pass: false });
 });
 
-test('the prop is one object clear of the image edge', () => {
+void test('the prop is one object clear of the image edge', () => {
   assert.equal(scoreObject(drawing(['.....', '.##..', '...#.', '.....'])).pass, true);
   assert.equal(scoreObject(drawing(['......', '.##.#.', '......'])).pass, false);
   for (const touching of [['.#..', '.#..', '....'], ['....', '.#..', '.#..'], ['....', '##..', '....'], ['....', '..##', '....']]) {
@@ -102,7 +102,7 @@ test('the prop is one object clear of the image edge', () => {
   assert.equal(scoreObject(drawing(['...'])).pass, false);
 });
 
-test('contact and scene changes are measured after placement', () => {
+void test('contact and scene changes are measured after placement', () => {
   assert.equal(scoreContact(104, 100, .5).pass, true);
   assert.equal(scoreContact(105, 100, .5).pass, false);
   assert.equal(scoreContact(96, 100, 1).pass, false);
@@ -112,7 +112,7 @@ test('contact and scene changes are measured after placement', () => {
   assert.equal(changedOutside(before, after, Uint8Array.of(0, 1, 1)), 0);
 });
 
-test('only a fresh design takes the original height', () => {
+void test('only a fresh design takes the original height', () => {
   const size = { width: 8, height: 12 };
   const rgba = new Uint8Array(8 * 12 * 4);
   for (let y = 2; y < 10; y++) for (let x = 2; x < 6; x++) rgba[(y * 8 + x) * 4 + 3] = 255;
@@ -125,7 +125,7 @@ test('only a fresh design takes the original height', () => {
   }
 });
 
-test('the redrawn outline takes its edges and starting colors from one picture', async () => {
+void test('the redrawn outline takes its edges and starting colors from one picture', async () => {
   const dimensions = { width: 64, height: 64 }, region = { x: 8, y: 0, width: 48, height: 64 };
   const source = new Uint8Array(64 * 64 * 4).fill(255);
   const mask = new Uint8Array(48 * 64);

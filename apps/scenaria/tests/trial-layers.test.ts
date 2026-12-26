@@ -27,6 +27,7 @@ import { appPlan, applyRemoval, assembleSplit, assignLayers, buildToday, cardTur
   framelessInstructions, framePhrase, JobFailed, matchColors, removalWords, runCandidate, savedJobs, splitter, surrounds, Unfinished, views, type RunJob } from '../tools/trial-layers.ts';
 import { conceptFixture } from './concept-fixture.ts';
 import { score, tally, type Marks, type Outcome } from './layer-scoring.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 type Size = { width: number; height: number };
 type Rgb = readonly [number, number, number];
@@ -95,13 +96,13 @@ function folder(t: TestContext) {
 
 // ---------------------------------------------------------------- held to the app
 
-test('the plan and the concept wording are the app\'s own', async t => {
+void test('the plan and the concept wording are the app\'s own', async t => {
   const f = await conceptFixture();
-  t.after(f.close);
+  t.after(() => f.close());
   const started = StartedConcept.parse((await f.request('/concepts', { requestId: 'new', payload: { kind: 'concept', prompt: 'A harbor', dimensions: conceptSize, references: [] } })).json());
   let sent: string | undefined;
   const provider: ImageOperations = {
-    async available() { return true; },
+    available() { return Promise.resolve(true); },
     async run({ requestId, workflow, operation }) {
       assert.equal(operation.kind, 'concept');
       const { dimensions, prompt, references, instructions } = operation;
@@ -121,21 +122,21 @@ test('the plan and the concept wording are the app\'s own', async t => {
   assert.deepEqual({ grid, elements, roots, source }, { grid: ours.grid, elements: ours.elements, roots: ours.roots, source: ours.source });
 });
 
-test('the reel area is the app\'s edit, mask and refusal', async () => {
+void test('the reel area is the app\'s edit, mask and refusal', async () => {
   const { run, asked } = perfect();
   const { mask } = await findReels(run, 'model-reels', bare, size, 9601);
   const theirs = await prepareLayer({ requestId: 'app', seed: 9601, workflow: { id: 'flux-reel-area', version: 'v1' },
-    operation: { kind: 'reelArea', sourceId: 'concept', dimensions: size } }, 'same-prefix', async () => ({ source: bare }), new AbortController().signal);
+    operation: { kind: 'reelArea', sourceId: 'concept', dimensions: size } }, 'same-prefix', () => promiseOf(() => ({ source: bare })), new AbortController().signal);
   assert.deepEqual(asked[0]!.graph, theirs.graph);
   equal(asked[0]!.upload!, bare);
   const { mask: expected } = findReelArea(bare, keyed(bare), size, chooseKeyColor(bare));
   equal(mask!, expected!);
   const refused = await findReels(perfect({ frameless: true }).run, 'model-reels', open, size, 9601);
   assert.equal(refused.mask, undefined);
-  assert.match(refused.refused!, /no clear reel area/);
+  assert.match(refused.refused, /no clear reel area/);
 });
 
-test('a candidate\'s screen is the shared split drawn by the app', () => {
+void test('a candidate\'s screen is the shared split drawn by the app', () => {
   const gray = (test: (x: number, y: number) => boolean): Picture => ({ ...size,
     pixels: Uint8Array.from({ length: width * height }, (_, i) => test(i % width, Math.floor(i / width)) ? 255 : 0) });
   const picture = (pixels: Uint8Array): Picture => ({ ...size, pixels });
@@ -166,7 +167,7 @@ test('a candidate\'s screen is the shared split drawn by the app', () => {
 
 // ---------------------------------------------------------------- the candidates
 
-test('wording comes from the concept\'s text, or is fixed', () => {
+void test('wording comes from the concept\'s text, or is fixed', () => {
   const { objects: edits, frame } = removalWords(text);
   assert.equal(edits.length, 2);
   assert.match(edits[0]!, /^Remove the brass diving bell on the left, with anything loose lying beside it\. Show what is behind it\. Keep everything else/);
@@ -178,7 +179,7 @@ test('wording comes from the concept\'s text, or is fixed', () => {
   assert.match(plain.objects[0]!, /^Remove everything that stands in front of the frame/);
 });
 
-test('staged removal recovers known layers', async () => {
+void test('staged removal recovers known layers', async () => {
   const { run, asked } = perfect();
   const { screen, layers, refused } = await runCandidate('staged', run, text, 7, concept, { size });
   assert.equal(refused, undefined);
@@ -190,7 +191,7 @@ test('staged removal recovers known layers', async () => {
   checkScreen(screen!, layers!, true);
 });
 
-test('the model alone and the mix differ only where the model left the frame in the background', async () => {
+void test('the model alone and the mix differ only where the model left the frame in the background', async () => {
   const split = perfect({ splitsFrame: true });
   const model = await runCandidate('model', split.run, text, 7, concept, { size }), mix = await runCandidate('mix', split.run, text, 7, concept, { size });
   assert.equal(model.rule, 'hole');
@@ -213,13 +214,13 @@ function checkScreen(screen: NonNullable<Awaited<ReturnType<typeof runCandidate>
   const rest = screen.draw(), hidden = screen.draw({ hide: ['foreground'] });
   for (const [x, y] of [[10, 10], [75, 250], [130, 60], [500, 250], [125, 200]] as const) {
     assert.ok(near(at(rest, x, y), at(concept, x, y)), `at rest ${x},${y}`);
-    assert.ok(near(at(hidden, x, y), framed(x, y), 6), `behind ${x},${y}: ${at(hidden, x, y)}`);
+    assert.ok(near(at(hidden, x, y), framed(x, y), 6), `behind ${x},${y}: ${at(hidden, x, y).join(',')}`);
   }
   const open = screen.draw({ hide: ['foreground', 'reels'] });
   assert.ok(near(at(open, 130, 60), separated ? scenery(130, 60) : rail, 6));
 }
 
-test('a refusal ends a candidate, with no more edits', async () => {
+void test('a refusal ends a candidate, with no more edits', async () => {
   const { run, asked } = perfect({ frameless: true });
   const { refused, screen } = await runCandidate('staged', run, text, 7, concept, { size });
   assert.match(refused!, /no clear reel area/);
@@ -227,7 +228,7 @@ test('a refusal ends a candidate, with no more edits', async () => {
   assert.equal(asked.at(-1)!.name, 'staged-reels');
 });
 
-test('one edit takes only what it changed, and a change away from the reels is no frame', () => {
+void test('one edit takes only what it changed, and a change away from the reels is no frame', () => {
   const none = { bare: concept, foreground: new Uint8Array(width * height) };
   // The edit also shifts the whole picture's color a little.
   const drifted = paint((x, y) => (inObject(x, y) === 1 ? colors[1]! : framed(x, y)).map(value => value + 4));
@@ -242,23 +243,23 @@ test('one edit takes only what it changed, and a change away from the reels is n
   assert.equal(frameFromEdit(bare, open, size, reel).carriesPanel, true);
 });
 
-test('a fill loses its shade at the edge of a hidden area, and a glow beside it isn\'t spread', () => {
+void test('a fill loses its shade at the edge of a hidden area, and a glow beside it isn\'t spread', () => {
   const hidden = Uint8Array.from({ length: width * height }, (_, i) => within(i % width, Math.floor(i / width), [200, 100, 300, 200]) ? 1 : 0);
   const shaded = paint((x, y) => scenery(x, y).map(value => value - 7));
   const matched = matchColors(shaded, open, hidden, size);
-  for (const [x, y] of [[195, 150], [203, 150], [250, 103]] as const) assert.ok(near(at(matched, x, y), scenery(x, y)), `${x},${y}: ${at(matched, x, y)}`);
+  for (const [x, y] of [[195, 150], [203, 150], [250, 103]] as const) assert.ok(near(at(matched, x, y), scenery(x, y)), `${x},${y}: ${at(matched, x, y).join(',')}`);
   const lit = paint((x, y) => within(x, y, [300, 100, 330, 200]) ? [255, 255, 40] : scenery(x, y));
   assert.ok(near(at(matchColors(open, lit, hidden, size), 296, 150), scenery(296, 150)));
 });
 
-test('a frame shorter than its opening still surrounds it, and one side alone doesn\'t', () => {
+void test('a frame shorter than its opening still surrounds it, and one side alone doesn\'t', () => {
   const mask = (test: (x: number, y: number) => boolean, value: number) => Uint8Array.from({ length: width * height }, (_, i) => test(i % width, Math.floor(i / width)) ? value : 0);
   const reel = mask((x, y) => within(x, y, inner), 255);
   assert.ok(surrounds(mask((x, y) => within(x, y, [60, 20, 500, 180]) && !within(x, y, [100, 50, 470, 180]), 1), reel, size));
   assert.ok(!surrounds(mask((x, y) => within(x, y, [60, 20, 100, 280]), 1), reel, size));
 });
 
-test('the layer rule takes a hole, then a plain panel, then a frame open below', () => {
+void test('the layer rule takes a hole, then a plain panel, then a frame open below', () => {
   const size = { width: 384, height: 224 };
   const plate = paint(() => [90, 120, 150], size);
   const layer = (inside: (x: number, y: number) => readonly number[] | false) => paint((x, y) => {
@@ -284,7 +285,7 @@ test('the layer rule takes a hole, then a plain panel, then a frame open below',
   assert.deepEqual([split.foreground.pixels[150 * 384 + 40], split.foreground.pixels[150 * 384 + 85]], [255, 0]);
 });
 
-test('the grid fills the mask, whatever its corners do', () => {
+void test('the grid fills the mask, whatever its corners do', () => {
   const size = { width: 200, height: 120 }, { grid } = appPlan(conceptSize);
   const round = Uint8Array.from({ length: 200 * 120 }, (_, i) => {
     const x = i % 200, y = Math.floor(i / 200);
@@ -298,7 +299,7 @@ test('the grid fills the mask, whatever its corners do', () => {
 
 // ---------------------------------------------------------------- the baseline
 
-test('the baseline keeps the app\'s order, seeds and retry limit', async () => {
+void test('the baseline keeps the app\'s order, seeds and retry limit', async () => {
   const plain = new Uint8Array(conceptSize.width * conceptSize.height * 4).fill(255);
   const jobs: { name: string; seed: unknown }[] = [];
   const run: RunJob = async (name, prepare) => {
@@ -310,17 +311,17 @@ test('the baseline keeps the app\'s order, seeds and retry limit', async () => {
   };
   const { attempts, stopped, screen } = await buildToday(run, text, 7101, plain);
   assert.equal(screen, undefined);
-  assert.match(stopped!, /^The build stopped at the frame: /);
+  assert.match(stopped, /^The build stopped at the frame: /);
   assert.deepEqual(jobs.map(job => job.name), ['plate-0', 'frame-0', 'frame-1', 'frame-2']);
   assert.deepEqual(subjects(appPlan(conceptSize)).map(({ id }) => id), ['plate', 'frame', 'left', 'right']);
-  const seed = (id: string, stepRetries: number) => layerSeed({ id: '7101', stepRetries } as Parameters<typeof layerSeed>[0], id);
+  const seed = (id: string, stepRetries: number) => layerSeed({ id: '7101', stepRetries }, id);
   assert.deepEqual(jobs.map(job => job.seed), [seed('plate', 0), seed('frame', 0), seed('frame', 1), seed('frame', 2)]);
   assert.deepEqual(attempts.map(({ layer, rejected }) => [layer, !!rejected]), [['plate', false], ['frame', true], ['frame', true], ['frame', true]]);
   // A lost connection is nobody's result.
-  await assert.rejects(buildToday(async () => { throw new Unfinished('gone'); }, text, 7101, plain), Unfinished);
+  await assert.rejects(buildToday(() => { return promiseOf(() => { throw new Unfinished('gone'); }); }, text, 7101, plain), Unfinished);
 });
 
-test('a finished baseline asks for and draws what the app\'s build does', async t => {
+void test('a finished baseline asks for and draws what the app\'s build does', async t => {
   // Words that name no objects, so the app has to tell the first prop from the second.
   const words = 'Moonlit harbor at night, hand-painted gouache style. A weathered driftwood frame bound with rope.';
   const plain = paint((x, y) => [90 + x % 7, 120 + y % 5, 160], conceptSize);
@@ -373,7 +374,7 @@ test('a finished baseline asks for and draws what the app\'s build does', async 
   type Asked = { id: string; graph: unknown; uploads: boolean };
   const theirs: Asked[] = [], answer = answers();
   const provider: ImageOperations = {
-    async available() { return true; },
+    available() { return Promise.resolve(true); },
     async run(input, signal) {
       const layer = await prepareLayer(input, 'same-prefix', (operation, abort) => resolver(db.read(tx => runningClaim(tx, input.requestId))!, operation, abort), signal);
       const { operation } = input;
@@ -398,50 +399,50 @@ test('a finished baseline asks for and draws what the app\'s build does', async 
     const { graph, upload } = await prepare('same-prefix'), id = name.replace(/-\d$/, '');
     ours.push({ id, graph, uploads: !!upload });
     return { pictures: [reply(id)], seconds: 1 };
-  }, words, jobId as unknown as number, plain);
+  }, words, jobId, plain);
   assert.equal(stopped, undefined);
   assert.deepEqual(attempts.map(({ layer, rejected }) => [layer, !!rejected]),
     [['plate', false], ['frame', true], ['frame', false], ['left', true], ['left', false], ['right', false]]);
   assert.deepEqual(ours, theirs);
-  for (const offset of [0, .5]) equal(screen!.draw({ offset }), (await renderBuild(store, scene, offset)).rgba);
+  for (const offset of [0, .5]) equal(screen.draw({ offset }), (await renderBuild(store, scene, offset)).rgba);
 
   // The views the marks use: hiding the foreground leaves the props out, and drift moves them by themselves.
   const { x, y, width, height } = subjects(plan)[2]!.region, edge = Math.floor(x + width * .25), row = Math.floor(y + height / 2);
   const color = (rgba: Uint8Array, column: number) => [...rgba.subarray((row * conceptSize.width + column) * 4, (row * conceptSize.width + column) * 4 + 3)];
-  const rest = screen!.draw(), hidden = screen!.draw({ hide: ['foreground'] }), drifted = screen!.draw({ foreground: -12 });
+  const rest = screen.draw(), hidden = screen.draw({ hide: ['foreground'] }), drifted = screen.draw({ foreground: -12 });
   assert.ok(!near(color(rest, edge + 6), color(rest, edge - 6), 20));
   assert.deepEqual(color(drifted, edge - 6), color(rest, edge + 6));
-  assert.deepEqual(color(hidden, edge + 6), color(screen!.layers.background, edge + 6));
+  assert.deepEqual(color(hidden, edge + 6), color(screen.layers.background, edge + 6));
 });
 
 // ---------------------------------------------------------------- runs
 
-test('a finished or failed job is never run again', async t => {
+void test('a finished or failed job is never run again', async t => {
   const dir = folder(t);
   const rgba = new Uint8Array(4 * 4 * 4).fill(200);
   const png = await sharp(rgba, { raw: { width: 4, height: 4, channels: 4 } }).png().toBuffer();
-  let asked = 0, reply: () => Promise<{ pngs: Buffer[]; seconds: number }> = async () => ({ pngs: [png, png], seconds: 12 });
+  let asked = 0, reply: () => Promise<{ pngs: Buffer[]; seconds: number }> = () => promiseOf(() => ({ pngs: [png, png], seconds: 12 }));
   const lines: string[] = [];
-  const run = savedJobs(dir, async () => { asked++; return reply(); }, async line => { lines.push(line); });
+  const run = savedJobs(dir, async () => { asked++; return reply(); }, line => { return promiseOf(() => { lines.push(line); }); });
   const job = () => ({ graph: {}, output: '8' });
   const first = await run('good', job), second = await run('good', job);
   assert.deepEqual([first.pictures.length, first.seconds, asked], [2, 12, 1]);
   assert.deepEqual(second, first);
   equal(first.pictures[0]!, rgba);
-  reply = async () => { throw new Error('ComfyUI could not finish x'); };
+  reply = () => { return promiseOf(() => { throw new Error('ComfyUI could not finish x'); }); };
   await assert.rejects(run('bad', job), JobFailed);
   await assert.rejects(run('bad', job), JobFailed);
   assert.equal(asked, 2);
-  reply = async () => { throw new TypeError('fetch failed'); };
+  reply = () => { return promiseOf(() => { throw new TypeError('fetch failed'); }); };
   await assert.rejects(run('lost', job), Unfinished);
   assert.ok(!existsSync(join(dir, 'lost.json')));
-  reply = async () => ({ pngs: [png], seconds: 3 });
+  reply = () => promiseOf(() => ({ pngs: [png], seconds: 3 }));
   assert.equal((await run('lost', job)).seconds, 3);
   assert.deepEqual(lines.map(line => line.split(' ')[0]), ['good', 'bad', 'lost']);
   await assert.rejects(savedJobs(dir)('never', job), /Missing never/);
 });
 
-test('the card\'s turn waits for its owner and is never taken from them', async t => {
+void test('the card\'s turn waits for its owner and is never taken from them', async t => {
   const turn = join(folder(t), 'turn');
   const ours = cardTurn(turn, 'layers');
   await ours.hold();
@@ -455,7 +456,7 @@ test('the card\'s turn waits for its owner and is never taken from them', async 
   assert.ok(existsSync(turn));
 });
 
-test('the app never imports the trial runner', () => {
+void test('the app never imports the trial runner', () => {
   const root = resolve(import.meta.dirname, '..');
   const files = globSync(['{api,hosted,studio,worker}/**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root })
     .filter(file => !file.split(/[\\/]/).includes('node_modules'));
@@ -471,7 +472,7 @@ const outcome = (over: Partial<Outcome>): Outcome => ({ arm: 'staged', frameless
   screen: { frameSeparated: true, reels: { rest: fine, spin: fine }, unexplained: 0 }, ...over });
 const faults = (over: Partial<Outcome>) => score(outcome(over)).filter(({ faulty }) => faulty).map(({ row, split }) => split ? row + '?' : row);
 
-test('one marker\'s fault counts, and so does a measured one', () => {
+void test('one marker\'s fault counts, and so does a measured one', () => {
   assert.deepEqual(faults({}), []);
   assert.deepEqual(faults({ marks: [clean, { ...clean, drift: true }] }), ['drift?']);
   assert.deepEqual(faults({ marks: [{ ...clean, layers: true }, { ...clean, layers: true }] }), ['layers']);
@@ -481,7 +482,7 @@ test('one marker\'s fault counts, and so does a measured one', () => {
   assert.throws(() => faults({ marks: [clean, { ...clean, layers: null }] }), /left out layers/);
 });
 
-test('a frame kept in the background is counted but is no fault', () => {
+void test('a frame kept in the background is counted but is no fault', () => {
   const kept = outcome({ screen: { frameSeparated: false, reels: { rest: fine, spin: fine }, unexplained: 0 },
     marks: [{ ...clean, reelsHidden: null }, { ...clean, reelsHidden: null }] });
   assert.equal(score(kept).find(({ row }) => row === 'reelsHidden')!.faulty, undefined);
@@ -489,7 +490,7 @@ test('a frame kept in the background is counted but is no fault', () => {
   assert.deepEqual([counts.frameKept, counts.clean, counts.rows.reelsHidden.of], [1, 2, 1]);
 });
 
-test('a refusal is right only for the concept without a frame, and nothing is dropped', () => {
+void test('a refusal is right only for the concept without a frame, and nothing is dropped', () => {
   const none = { screen: undefined, marks: [] };
   const runs = [outcome({ ...none, refused: 'no frame', frameless: true }), outcome({ ...none, refused: 'no frame' }), outcome({ frameless: true }),
     outcome({ ...none, failed: 'stopped' }), outcome({ ...none, arm: 'today', failed: 'stopped' })];

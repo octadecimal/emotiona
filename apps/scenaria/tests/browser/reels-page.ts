@@ -75,10 +75,11 @@ export async function withEditor(page: Page, name: RegExp, check: (picture: () =
   const server = fork('tests/reels-preview.ts', ['0', '--only=' + name.source], { execArgv: ['--import', 'tsx'] });
   const writes: string[] = [];
   try {
-    const [url] = await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]);
+    const url: unknown = (await Promise.race([once(server, 'message'), once(server, 'exit').then(() => { throw new Error('Preview failed'); })]))[0];
+    if (typeof url !== 'string') throw new Error('Expected a preview URL');
     await page.setViewportSize({ width: 1500, height: 900 });
     await prepare?.();
-    await page.goto(String(url));
+    await page.goto(url);
     await page.getByLabel('Username', { exact: true }).fill('artist');
     await page.getByLabel('Password', { exact: true }).fill('test');
     await page.getByLabel('Password', { exact: true }).press('Enter');
@@ -91,7 +92,9 @@ export async function withEditor(page: Page, name: RegExp, check: (picture: () =
       const style = await page.addStyleTag({ content: `.scene-board canvas { position:fixed !important; inset:0 auto auto 0 !important;
         width:auto !important; height:auto !important; max-width:none !important; z-index:9999 }` });
       const image = await rgba(await canvas.screenshot());
-      await style.evaluate(node => (node as unknown as Element).remove());
+      await style.evaluate(node => {
+        if (node instanceof Element) node.remove();
+      });
       return image;
     };
     await check(picture, writes);

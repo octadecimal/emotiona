@@ -15,9 +15,9 @@ function assertSame(actual: Uint8Array, expected: Uint8Array, name: string) {
   assert.ok(actual.length === expected.length && worst <= 1, `${name} is off by ${worst}`);
 }
 type Node = { region?: unknown; id: string; name: string; kind: string; children?: string[] };
-const nodes = (doc: { hierarchy: { elements: unknown[] } }) => doc.hierarchy.elements as Node[];
+const nodes = (doc: { hierarchy: { elements: Node[] } }) => doc.hierarchy.elements;
 
-test('a three-layer plan and scene keep every field', () => {
+void test('a three-layer plan and scene keep every field', () => {
   assert.deepEqual(ApprovedBreakdown.parse(JSON.parse(JSON.stringify(layerApproval))), layerApproval);
   for (const parts of [{}, { frame: false }, { panel: false }, { frame: false, panel: false }]) {
     const doc = layerScene(parts);
@@ -25,7 +25,7 @@ test('a three-layer plan and scene keep every field', () => {
   }
 });
 
-test('a frame and props are optional, wherever the frame stands', () => {
+void test('a frame and props are optional, wherever the frame stands', () => {
   const inside = scene();
   nodes(inside).push({ id: 'machine', name: 'Machine', kind: 'group', children: ['frame', 'reels'] });
   inside.hierarchy.roots = ['left', 'right', 'machine', 'plate'];
@@ -67,7 +67,8 @@ const refused: Record<string, (doc: BuiltScene) => void> = {
   'a foreground with a glow and shadow': d => { variant(d, 'foreground').effects = { glow: 'glow', shadow: 'shadow' }; },
   'a panel with a glow and shadow': d => { variant(d, 'panel').effects = { glow: 'glow', shadow: 'shadow' }; },
   'an unused foreground variant without a mask': d => {
-    const { maskId: _, ...spare } = variant(d, 'foreground');
+    const spare = { ...variant(d, 'foreground') };
+    delete spare.maskId;
     d.variants.push({ ...spare, id: 'spare' });
   },
   'a foreground with children': d => { Object.assign(nodes(d).find(({ id }) => id === 'foreground')!, { children: ['frame'] }); },
@@ -103,14 +104,14 @@ function wrap(d: BuiltScene, id: string) {
   return inside;
 }
 for (const [name, mutate] of Object.entries(refused)) {
-  test('a scene is still refused with ' + name, () => {
+  void test('a scene is still refused with ' + name, () => {
     const doc = layerScene();
     mutate(doc);
     assert.equal(SceneDocument.safeParse(doc).success, false);
   });
 }
 
-test('a plan is refused with two foregrounds, one inside a group, two frames or a panel', () => {
+void test('a plan is refused with two foregrounds, one inside a group, two frames or a panel', () => {
   const plan = (mutate: (elements: Node[], roots: string[]) => void) => {
     const next = structuredClone(layerApproval);
     mutate(next.elements, next.roots);
@@ -138,7 +139,7 @@ test('a plan is refused with two foregrounds, one inside a group, two frames or 
   assert.equal(ApprovedBreakdown.safeParse(framed).success, false);
 });
 
-test('a plan without a frame is checked by its grid placement alone', () => {
+void test('a plan without a frame is checked by its grid placement alone', () => {
   const draft = { jobId: 'job', plan: structuredClone(layerApproval), references: [], uncertain: ['reels'] };
   assert.equal(frameOpeningFits(draft.plan, 1), true);
   assert.deepEqual(ConceptDraft.parse(draft), draft);
@@ -154,7 +155,7 @@ test('a plan without a frame is checked by its grid placement alone', () => {
   assert.equal(ConceptDraft.safeParse({ ...draft, plan: framed }).success, false);
 });
 
-test('the build adds its Frame and Panel to the approved Reels group and nothing else', () => {
+void test('the build adds its Frame and Panel to the approved Reels group and nothing else', () => {
   const { projectId, sceneId, approvalId, planRevision } = layerApproval;
   const start = (document: BuiltScene, plan = layerApproval) => initializeScene({ projectId, sceneId, state: 'unbuilt' }, plan,
     { type: 'InitializeScene', commandId: 'build', approvalId, planRevision, document }, { actor: 'director', revisionId: 'first' }).scene;
@@ -197,13 +198,13 @@ test('the build adds its Frame and Panel to the approved Reels group and nothing
   assert.throws(() => start(layerScene({ frame: false }), framed), SceneConflict);
 });
 
-test('the worker draws the known picture, with the symbols between Panel and Frame', () => {
+void test('the worker draws the known picture, with the symbols between Panel and Frame', () => {
   assert.deepEqual(drawScene(layerScene()).sprites.map(({ kind }) => kind).filter((kind, i, all) => kind !== all[i - 1]),
     ['background', 'panel', 'reels', 'frame', 'foreground']);
   for (const offset of [0, 0.5, 0.75]) assertSame(draw(layerScene(), offset), layerPicture({ offset }), 'at ' + offset);
 });
 
-test('hiding a layer shows the ones behind it', () => {
+void test('hiding a layer shows the ones behind it', () => {
   const layers = { foreground: ['foreground'], frame: ['frame'], panel: ['panel'], reels: ['reels'], scenery: ['scenery'],
     machine: ['frame', 'reels', 'panel'] } as const;
   for (const [id, hidden] of Object.entries(layers)) {
@@ -217,7 +218,7 @@ test('hiding a layer shows the ones behind it', () => {
   assertSame(draw(layerScene({ frame: false, panel: false })), layerPicture({ hidden: ['frame', 'panel'] }), 'neither');
 });
 
-test('moving or enlarging Reels takes its Frame, symbols, mask and Panel along', () => {
+void test('moving or enlarging Reels takes its Frame, symbols, mask and Panel along', () => {
   for (const reels of [{ x: 17, y: -9, scale: 1 }, { x: -150, y: -80, scale: 2 }]) {
     const doc = layerScene();
     Object.assign(doc.layouts.landscape.placements.machine!, { position: { x: reels.x, y: reels.y }, scaleX: reels.scale, scaleY: reels.scale });
@@ -229,7 +230,7 @@ test('moving or enlarging Reels takes its Frame, symbols, mask and Panel along',
 });
 
 const artist = (revisionId: string) => ({ actor: 'artist' as const, revisionId });
-test('each layer can be hidden, moved, enlarged, locked and undone', () => {
+void test('each layer can be hidden, moved, enlarged, locked and undone', () => {
   for (const target of ['foreground', 'machine', 'frame', 'reels', 'panel', 'scenery']) {
     const original = layerScene();
     const edits: Edit[] = [{ type: 'SetVisibility', visible: false }, { type: 'MoveElement', position: { x: 5, y: 6 } },
@@ -256,7 +257,7 @@ test('each layer can be hidden, moved, enlarged, locked and undone', () => {
   assert.doesNotThrow(() => applyEdit(whole, nudge('foreground'), artist('v2')));
 });
 
-test('the tree alone sets the order, so the artist can reorder the machine and undo it', () => {
+void test('the tree alone sets the order, so the artist can reorder the machine and undo it', () => {
   const original = layerScene();
   const lowered = applyEdit(original, { commandId: 'lower', expectedRevision: 'v1', target: 'frame',
     edit: { type: 'ReorderElement', siblings: ['reels', 'panel', 'frame'] } }, artist('v2'));
@@ -268,12 +269,12 @@ test('the tree alone sets the order, so the artist can reorder the machine and u
     edit: { type: 'ReorderElement', siblings: ['foreground', 'machine', 'scenery', 'panel'] } }, artist('v2')), SceneConflict);
 });
 
-test('Solo shows one layer, or the whole machine, in place', () => {
+void test('Solo shows one layer, or the whole machine, in place', () => {
   assert.deepEqual(new Set(sceneView(layerScene(), 'machine').sprites.map(({ elementId }) => elementId)), new Set(['panel', 'reels', 'frame']));
   assert.deepEqual(sceneView(layerScene(), 'foreground').sprites.map(({ imageId }) => imageId), ['foreground-1']);
 });
 
-test('the layers a concept splits into fit this scene and give the concept back at rest', () => {
+void test('the layers a concept splits into fit this scene and give the concept back at rest', () => {
   const concept = layerPicture({ hidden: ['reels'] });
   const picture = (pixels: Uint8Array) => ({ ...size, pixels });
   const channel = (id: string) => picture(images.get(id)!.filter((_, i) => i % 4 === 0));

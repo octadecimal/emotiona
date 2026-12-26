@@ -15,8 +15,9 @@ import { claimNext, enqueue, getJob, reserveNext, settle } from '../../../libs/s
 import { compareRevision, openRevision, openScene, restore, RevisionConflict, RevisionMissing } from '../../../libs/scenaria/revisions/index.ts';
 import { backupPoint, restorePoint } from '../hosted/recovery.ts';
 import { archivedBuild, seedArtwork } from './revision-fixture.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
-test('rehearse a consistent private point, including the file used only by an older revision', async t => {
+void test('rehearse a consistent private point, including the file used only by an older revision', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-recovery-'));
   const path = join(root, 'scenaria.sqlite');
   const db = openDatabase(path);
@@ -45,8 +46,8 @@ test('rehearse a consistent private point, including the file used only by an ol
   const { archived, start } = archivedBuild(ownerId, { plan, command, alternate });
   const build = db.write(tx => enqueue(tx, projectId, 'build', { kind: 'build', approval: plan, references: [] }));
   await runTurn(worker, undefined, {
-    input: () => ({ local: async () => ({ kind: 'advance', progress: 1, checkpoint: {} }) }),
-    async prepare() { throw new Error('unexpected provider'); },
+    input: () => ({ local: () => promiseOf(() => ({ kind: 'advance', progress: 1, checkpoint: {} })) }),
+    prepare() { return promiseOf(() => { throw new Error('unexpected provider'); }); },
     canPublish: () => true,
     publish(tx) {
       const { scene } = start(tx);
@@ -150,7 +151,7 @@ test('rehearse a consistent private point, including the file used only by an ol
   await backupPoint(target, store);
 });
 
-test('restore refuses an old-format point without partial output', async t => {
+void test('restore refuses an old-format point without partial output', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenaria-recovery-old-'));
   const source = join(root, 'source.sqlite');
   const db = openDatabase(source);

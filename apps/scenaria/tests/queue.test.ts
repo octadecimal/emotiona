@@ -15,6 +15,8 @@ import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { approval } from '../../../libs/scenaria/testing/index.ts';
 import { fakeOperations } from '../../../libs/scenaria/testing/operations.ts';
 import { runTurn, runWorker, type Handler } from '../worker/runner.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
+import { ProviderError } from '../../../libs/scenaria/provider/index.ts';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'scenaria-queue-'));
@@ -36,8 +38,10 @@ function fixture(t: TestContext) {
   const control = (id: string, command: Control) =>
     db.write(tx => controlJob(tx, 'p', id, command));
   const published = () => db.read(tx => tx.all('SELECT id FROM published').map(row => row.id));
-  const events = () => db.read(tx => eventsAfter(tx, 'p', 0).map(({ sequence, payload }) =>
-    EventEnvelope.parse({ sequence, projectId: 'p', event: JSON.parse(payload) }).event));
+  const events = () => db.read(tx => eventsAfter(tx, 'p', 0).map(({ sequence, payload }) => {
+    const event: unknown = JSON.parse(payload);
+    return EventEnvelope.parse({ sequence, projectId: 'p', event }).event;
+  }));
   return { path, db, submit, read, control, published, events };
 }
 
@@ -46,9 +50,11 @@ const handler: Handler = {
     workflow: { id: 'garden', version: 'v1' },
     operation: { kind: 'concept', dimensions: approval.source, references: [], prompt: 'garden' },
   }),
-  async prepare(job, result) {
-    assert.equal(result.rgba.length, approval.source.width * approval.source.height * 4);
-    return { kind: 'advance', progress: 1, checkpoint: { asset: job.requestId } };
+  prepare(job, result) {
+    return promiseOf(() => {
+      assert.equal(result.rgba.length, approval.source.width * approval.source.height * 4);
+      return { kind: 'advance', progress: 1, checkpoint: { asset: job.requestId } };
+    });
   },
   canPublish(tx) {
     return !!tx.get('SELECT 1 FROM scene WHERE revision = 1 AND locked = 0');
@@ -58,7 +64,7 @@ const handler: Handler = {
   },
 };
 
-test('deduplication is per project, compares JSON structurally and rolls back with the command', t => {
+void test('deduplication is per project, compares JSON structurally and rolls back with the command', t => {
   const { db, submit, events } = fixture(t);
   const job = submit();
   assert.deepEqual(db.write(tx => enqueue(tx, 'p', 'build', { prompt: 'garden', revision: 1 })), job);
@@ -73,7 +79,7 @@ test('deduplication is per project, compares JSON structurally and rolls back wi
   assert.deepEqual(events(), [{ type: 'job', jobId: job.id, state: 'queued', progress: 0 }]);
 });
 
-test('an old claim cannot commit under a replacement attempt or the next turn', t => {
+void test('an old claim cannot commit under a replacement attempt or the next turn', t => {
   const { db, submit, read, control, published } = fixture(t);
   const { id } = submit();
   const claim = () => db.write(tx => claimNext(tx, 0)!);
@@ -91,7 +97,7 @@ test('an old claim cannot commit under a replacement attempt or the next turn', 
   assert.deepEqual(published(), ['build']);
 });
 
-test('two independent worker processes race for one eligible job', async t => {
+void test('two independent worker processes race for one eligible job', async t => {
   const { path, submit, events, published } = fixture(t);
   submit();
   const children = [1, 2].map(() =>
@@ -109,14 +115,16 @@ test('two independent worker processes race for one eligible job', async t => {
   }
 });
 
-test('a boundary pause yields to another project and resumes with the saved checkpoint', async t => {
+void test('a boundary pause yields to another project and resumes with the saved checkpoint', async t => {
   const { db, submit, read, control, published } = fixture(t);
   const { id } = submit();
   await runTurn(db, fakeOperations, {
     ...handler,
-    async prepare() {
-      control(id, { kind: 'pause' });
-      return { kind: 'advance', progress: 0.5, checkpoint: { asset: 'plate' } };
+    prepare() {
+      return promiseOf(() => {
+        control(id, { kind: 'pause' });
+        return { kind: 'advance', progress: 0.5, checkpoint: { asset: 'plate' } };
+      });
     },
   });
   assert.equal(read(id).state, 'paused');
@@ -139,14 +147,16 @@ test('a boundary pause yields to another project and resumes with the saved chec
 });
 
 for (const change of ['revision = 2', 'locked = 1']) {
-  test(`a refinement between turns prevents stale review publication after ${change}`, async t => {
+  void test(`a refinement between turns prevents stale review publication after ${change}`, async t => {
     const { db, submit, read, published } = fixture(t);
     const { id } = submit();
     await runTurn(db, fakeOperations, {
       ...handler,
-      async prepare() {
-        submit('refine');
-        return { kind: 'advance', progress: 0.5, checkpoint: 'initial' };
+      prepare() {
+        return promiseOf(() => {
+          submit('refine');
+          return { kind: 'advance', progress: 0.5, checkpoint: 'initial' };
+        });
       },
     });
     await runTurn(db, fakeOperations, {
@@ -163,11 +173,11 @@ for (const change of ['revision = 2', 'locked = 1']) {
   });
 }
 
-test('offline probes back off durably and the worker alone resumes only uncancelled work', async t => {
+void test('offline probes back off durably and the worker alone resumes only uncancelled work', async t => {
   const { db, path, submit, read, control, published } = fixture(t);
   const { id } = submit();
   const second = submit('cancel-me');
-  const offline = { ...fakeOperations, async available() { return false; } };
+  const offline = { ...fakeOperations, available() { return Promise.resolve(false); } };
   await runTurn(db, offline, handler, { now: () => 0 });
   await runTurn(db, offline, handler, { now: () => 0 });
   const first = read(id);
@@ -196,12 +206,12 @@ test('offline probes back off durably and the worker alone resumes only uncancel
   assert.deepEqual(published(), ['build']);
 });
 
-test('cancellation while probing or preparing fences dispatch and final publication', async t => {
+void test('cancellation while probing or preparing fences dispatch and final publication', async t => {
   const { db, submit, control, read, published } = fixture(t);
   const { id } = submit();
   let dispatched = false;
   await runTurn(db, {
-    async available() { control(id, { kind: 'cancel' }); return true; },
+    available() { return promiseOf(() => { control(id, { kind: 'cancel' }); return true; }); },
     async run(...args) { dispatched = true; return fakeOperations.run(...args); },
   }, handler);
   assert.equal(dispatched, false);
@@ -217,11 +227,11 @@ test('cancellation while probing or preparing fences dispatch and final publicat
   assert.deepEqual(published(), []);
 });
 
-test('timeout interrupts without resubmission, explicit retry fences late work and preserves progress', async t => {
+void test('timeout interrupts without resubmission, explicit retry fences late work and preserves progress', async t => {
   const { db, submit, read, control, published } = fixture(t);
   const { id } = submit();
   await runTurn(db, fakeOperations, {
-    ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: 'first' }; },
+    ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: 'first' }; }); },
   });
   const late = Promise.withResolvers<OperationResult>();
   let original!: OperationResult;
@@ -254,14 +264,14 @@ test('timeout interrupts without resubmission, explicit retry fences late work a
   assert.deepEqual(published(), ['build', 'build']);
 });
 
-test('lost replies and uncertain dispatches can be dismissed without losing a saved step', async t => {
+void test('lost replies and uncertain dispatches can be dismissed without losing a saved step', async t => {
   const { db, submit, read, control, published } = fixture(t);
-  for (const error of [new Error('lost reply'), { kind: 'interrupted' }]) {
+  for (const error of [new Error('lost reply'), new ProviderError('interrupted', 'Uncertain dispatch')]) {
     const { id } = submit('review-' + published().length);
     await runTurn(db, fakeOperations, {
-      ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: 'first' }; },
+      ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: 'first' }; }); },
     });
-    await runTurn(db, { ...fakeOperations, async run() { throw error; } }, handler);
+    await runTurn(db, { ...fakeOperations, run() { return promiseOf(() => { throw error; }); } }, handler);
     assert.equal(read(id).state, 'interrupted');
     control(id, { kind: 'dismiss' });
     assert.equal(read(id).state, 'cancelled');
@@ -269,11 +279,11 @@ test('lost replies and uncertain dispatches can be dismissed without losing a sa
   }
 });
 
-test('confirmed no dispatch waits, confirmed failure and rejected results exhaust two retries', async t => {
+void test('confirmed no dispatch waits, confirmed failure and rejected results exhaust two retries', async t => {
   const { db, submit, read, published } = fixture(t);
   const { id } = submit();
   const failing = (kind: string): ImageOperations => ({
-    ...fakeOperations, async run() { throw Object.assign(new Error(), { kind }); },
+    ...fakeOperations, run() { return promiseOf(() => { throw Object.assign(new Error(), { kind }); }); },
   });
   await runTurn(db, failing('unavailable'), handler, { now: () => 0 });
   assert.equal(read(id).state, 'waiting');
@@ -284,21 +294,21 @@ test('confirmed no dispatch waits, confirmed failure and rejected results exhaus
     async run(...args) { return { ...await fakeOperations.run(...args), requestId: 'wrong' }; },
   }, handler);
   assert.equal(read(id).retries, 2);
-  await runTurn(db, fakeOperations, { ...handler, async prepare() { return { kind: 'reject' }; } });
+  await runTurn(db, fakeOperations, { ...handler, prepare() { return promiseOf(() => { return { kind: 'reject' }; }); } });
   assert.equal(read(id).state, 'failed');
   assert.equal(await runTurn(db, fakeOperations, handler), false);
   assert.deepEqual(published(), []);
 });
 
-test('the six-retry job budget survives successful step boundaries', async t => {
+void test('the six-retry job budget survives successful step boundaries', async t => {
   const { db, submit, read } = fixture(t);
   const { id } = submit();
-  const reject: Handler = { ...handler, async prepare() { return { kind: 'reject' }; } };
+  const reject: Handler = { ...handler, prepare() { return promiseOf(() => { return { kind: 'reject' }; }); } };
   for (const progress of [0.2, 0.4, 0.6]) {
     await runTurn(db, fakeOperations, reject);
     await runTurn(db, fakeOperations, reject);
     await runTurn(db, fakeOperations, {
-      ...handler, async prepare() { return { kind: 'advance', progress, checkpoint: progress }; },
+      ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress, checkpoint: progress }; }); },
     });
   }
   await runTurn(db, fakeOperations, reject);
@@ -307,12 +317,12 @@ test('the six-retry job budget survives successful step boundaries', async t => 
   assert.equal(read(id).checkpoint, 0.6);
 });
 
-test('a pause received during the availability probe stops before dispatch', async t => {
+void test('a pause received during the availability probe stops before dispatch', async t => {
   const { db, submit, read, control } = fixture(t);
   const { id } = submit();
   let dispatched = false;
   await runTurn(db, {
-    async available() { control(id, { kind: 'pause' }); return true; },
+    available() { return promiseOf(() => { control(id, { kind: 'pause' }); return true; }); },
     async run(...args) { dispatched = true; return fakeOperations.run(...args); },
   }, handler);
   assert.equal(dispatched, false);
@@ -320,7 +330,7 @@ test('a pause received during the availability probe stops before dispatch', asy
   assert.equal(read(id).retries, 0);
 });
 
-test('another connection can cancel an unresponsive provider and release the worker', async t => {
+void test('another connection can cancel an unresponsive provider and release the worker', async t => {
   const { db, path, submit, read, published } = fixture(t);
   const { id } = submit();
   const api = openDatabase(path);
@@ -342,7 +352,7 @@ test('another connection can cancel an unresponsive provider and release the wor
   assert.deepEqual(published(), []);
 });
 
-test('a publication error rolls back the result and never retries blindly', async t => {
+void test('a publication error rolls back the result and never retries blindly', async t => {
   const { db, read, submit, events, published } = fixture(t);
   const { id } = submit();
   await assert.rejects(runTurn(db, fakeOperations, {
@@ -357,12 +367,12 @@ test('a publication error rolls back the result and never retries blindly', asyn
   assert.deepEqual(events().map(e => e.type === 'job' && e.state), ['queued', 'running', 'interrupted']);
 });
 
-test('request payloads cannot silently lose keys on persistence', t => {
+void test('request payloads cannot silently lose keys on persistence', t => {
   const { db } = fixture(t);
   assert.throws(() => db.write(tx => enqueue(tx, 'p', 'a', { ['__proto__']: 'discarded' })));
 });
 
-test('offline probe claims are exclusive and invisible until dispatch succeeds', async t => {
+void test('offline probe claims are exclusive and invisible until dispatch succeeds', async t => {
   const { db, submit, events, read } = fixture(t);
   const { id } = submit();
   const states = () => events().map(e => e.type === 'job' && e.state);
@@ -377,7 +387,7 @@ test('offline probe claims are exclusive and invisible until dispatch succeeds',
       assert.equal(await runTurn(db, fakeOperations, handler), false);
       return online ? 'ready' as const : 'offline' as const;
     },
-    async available() { throw new Error('legacy probe should not run'); },
+    available() { return promiseOf(() => { throw new Error('legacy probe should not run'); }); },
     async run(...args: Parameters<ImageOperations['run']>) {
       assert.equal(read(id).state, 'running');
       return fakeOperations.run(...args);
@@ -396,10 +406,10 @@ test('offline probe claims are exclusive and invisible until dispatch succeeds',
 });
 
 for (const reason of ['unknown_workflow', 'missing_dependency'] as const) {
-  test(`${reason} blocks the job without dispatch or retry`, async t => {
+  void test(`${reason} blocks the job without dispatch or retry`, async t => {
     const { db, submit, events, read } = fixture(t);
     const { id } = submit();
-    const provider = { ...fakeOperations, async probe() { return reason; } };
+    const provider = { ...fakeOperations, probe() { return promiseOf(() => { return reason; }); } };
     await runTurn(db, provider, handler);
     assert.equal(read(id).state, 'blocked');
     assert.equal(read(id).retries, 0);
@@ -409,7 +419,7 @@ for (const reason of ['unknown_workflow', 'missing_dependency'] as const) {
 }
 
 for (const kind of ['pause', 'cancel'] as const) {
-  test(`${kind} immediately revokes the reservation and fences a late probe reply`, async t => {
+  void test(`${kind} immediately revokes the reservation and fences a late probe reply`, async t => {
     const { db, path, submit, events, read, published } = fixture(t);
     const { id } = submit();
     const api = openDatabase(path);
@@ -436,19 +446,19 @@ for (const kind of ['pause', 'cancel'] as const) {
   });
 }
 
-test('retry context survives waiting and budgeted retries separately from the last good checkpoint', async t => {
+void test('retry context survives waiting and budgeted retries separately from the last good checkpoint', async t => {
   const { db, submit, read, published } = fixture(t);
   const { id } = submit();
   const retryContext = { region: 'left', action: 'regenerate' };
   await runTurn(db, fakeOperations, {
-    ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: 'plate' }; },
+    ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: 'plate' }; }); },
   });
   await runTurn(db, fakeOperations, {
-    ...handler, async prepare() { return { kind: 'reject', retryContext }; },
+    ...handler, prepare() { return promiseOf(() => { return { kind: 'reject', retryContext }; }); },
   });
-  await runTurn(db, { ...fakeOperations, async available() { return false; } }, handler, { now: () => 0 });
+  await runTurn(db, { ...fakeOperations, available() { return Promise.resolve(false); } }, handler, { now: () => 0 });
   await runTurn(db, {
-    ...fakeOperations, async run() { throw Object.assign(new Error(), { kind: 'failed' }); },
+    ...fakeOperations, run() { return promiseOf(() => { throw Object.assign(new Error(), { kind: 'failed' }); }); },
   }, handler);
   assert.equal(read(id).checkpoint, 'plate');
   assert.equal(read(id).stepRetries, 2);
@@ -466,23 +476,25 @@ test('retry context survives waiting and budgeted retries separately from the la
   assert.equal(read(id).retries, 2);
 });
 
-test('post-publication local turns share the commit guard without touching a provider', async t => {
+void test('post-publication local turns share the commit guard without touching a provider', async t => {
   const { db, submit, read, published, control } = fixture(t);
   for (const action of ['complete', 'lock', 'cancel']) {
     const { id } = submit(action);
     await runTurn(db, fakeOperations, {
-      ...handler, async prepare() { return { kind: 'advance', progress: 0.5, checkpoint: 'scene' }; },
+      ...handler, prepare() { return promiseOf(() => { return { kind: 'advance', progress: 0.5, checkpoint: 'scene' }; }); },
     });
     await runTurn(db, undefined, {
       ...handler,
       input(job) {
         assert.equal(job.checkpoint, 'scene');
         return {
-          async local() {
-            assert.equal(read(id).state, 'running');
-            if (action === 'lock') db.write(tx => tx.run('UPDATE scene SET locked = 1'));
-            if (action === 'cancel') control(id, { kind: 'cancel' });
-            return { kind: 'advance', checkpoint: 'review', progress: 1 };
+          local() {
+            return promiseOf(() => {
+              assert.equal(read(id).state, 'running');
+              if (action === 'lock') db.write(tx => tx.run('UPDATE scene SET locked = 1'));
+              if (action === 'cancel') control(id, { kind: 'cancel' });
+              return { kind: 'advance', checkpoint: 'review', progress: 1 };
+            });
           },
         };
       },
@@ -496,7 +508,7 @@ test('post-publication local turns share the commit guard without touching a pro
 
 const busy = () => Object.assign(new Error('transient busy'), { errcode: 261 });
 
-test('persistent claim contention stops after three retries and leaves the job eligible', async t => {
+void test('persistent claim contention stops after three retries and leaves the job eligible', async t => {
   const { db, submit, read } = fixture(t);
   const { id } = submit();
   let attempts = 0;
@@ -508,7 +520,7 @@ test('persistent claim contention stops after three retries and leaves the job e
   assert.equal(read(id).claim, null);
 });
 
-test('pre-callback contention on claims, dispatch and settlement never replays provider or publisher', async t => {
+void test('pre-callback contention on claims, dispatch and settlement never replays provider or publisher', async t => {
   const { db, submit, read, published } = fixture(t);
   const { id } = submit();
   let calls = 0;
@@ -528,7 +540,7 @@ test('pre-callback contention on claims, dispatch and settlement never replays p
   assert.deepEqual(published(), ['build']);
 });
 
-test('a transient busy cancellation poll does not interrupt in-flight work', async t => {
+void test('a transient busy cancellation poll does not interrupt in-flight work', async t => {
   const { db, submit, read } = fixture(t);
   const { id } = submit();
   const polled = Promise.withResolvers<void>();
@@ -553,7 +565,7 @@ test('a transient busy cancellation poll does not interrupt in-flight work', asy
   assert.equal(read(id).state, 'completed');
 });
 
-test('a busy error inside the publisher is never replayed', async t => {
+void test('a busy error inside the publisher is never replayed', async t => {
   const { db, submit, read, published } = fixture(t);
   const { id } = submit();
   let calls = 0;
@@ -570,7 +582,7 @@ test('a busy error inside the publisher is never replayed', async t => {
   assert.equal(read(id).state, 'interrupted');
 });
 
-test('a busy get inside cancellation snapshots retries only the read across poll intervals', async t => {
+void test('a busy get inside cancellation snapshots retries only the read across poll intervals', async t => {
   const { db, submit, read, published } = fixture(t);
   const { id } = submit();
   const checked = Promise.withResolvers<void>();
@@ -603,7 +615,7 @@ test('a busy get inside cancellation snapshots retries only the read across poll
 });
 
 for (const failures of [4, 8]) {
-  test(`dispatch contention with ${failures} busy writes leaves undispatched work recoverable`, async t => {
+  void test(`dispatch contention with ${failures} busy writes leaves undispatched work recoverable`, async t => {
     const { db, submit, read, events, published } = fixture(t);
     const { id } = submit();
     let posts = 0;
@@ -619,7 +631,7 @@ for (const failures of [4, 8]) {
       },
     };
     const provider: ImageOperations = {
-      async available() { failuresLeft = failures; return true; },
+      available() { return promiseOf(() => { failuresLeft = failures; return true; }); },
       async run(...args) { posts++; return fakeOperations.run(...args); },
     };
     await runTurn(contended, provider, handler, { now: () => 1000 });
@@ -639,7 +651,7 @@ for (const failures of [4, 8]) {
   });
 }
 
-test('expired reservations cannot start or settle over a new claim and running jobs never expire', t => {
+void test('expired reservations cannot start or settle over a new claim and running jobs never expire', t => {
   const { db, submit, read, events } = fixture(t);
   const { id } = submit();
   const old = db.write(tx => reserveNext(tx, 0)!);
@@ -658,7 +670,7 @@ test('expired reservations cannot start or settle over a new claim and running j
   assert.deepEqual(events().map(e => e.type === 'job' && e.state), ['queued', 'running']);
 });
 
-test('worker startup retries migration while another process holds a four-second write lock', async t => {
+void test('worker startup retries migration while another process holds a four-second write lock', async t => {
   const { db, path, submit, read, published } = fixture(t);
   const { id } = submit();
   const stop = new AbortController();
@@ -682,7 +694,7 @@ test('worker startup retries migration while another process holds a four-second
   }
 });
 
-test('worker startup stops during busy backoff without reserving work', async t => {
+void test('worker startup stops during busy backoff without reserving work', async t => {
   const { db, submit, read } = fixture(t);
   const job = submit();
   const stop = new AbortController();
@@ -700,7 +712,7 @@ test('worker startup stops during busy backoff without reserving work', async t 
   assert.deepEqual(read(job.id), job);
 });
 
-test('worker startup skips migration after shutdown and propagates non-busy failures', async t => {
+void test('worker startup skips migration after shutdown and propagates non-busy failures', async t => {
   const { db } = fixture(t);
   const failure = Object.assign(new Error('locked table'), { errcode: 6 });
   let attempts = 0;
@@ -711,7 +723,7 @@ test('worker startup skips migration after shutdown and propagates non-busy fail
   assert.equal(attempts, 1);
 });
 
-test('worker polls past reserve contention and drains a pending result on shutdown', async t => {
+void test('worker polls past reserve contention and drains a pending result on shutdown', async t => {
   const { db, submit, read, published } = fixture(t);
   const first = submit();
   const second = submit('later');

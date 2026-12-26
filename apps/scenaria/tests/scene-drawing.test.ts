@@ -6,7 +6,7 @@ import {
   type Sprite,
 } from '../../../libs/scenaria/scene/index.ts';
 
-test('nested anchors inherit rotation, nonuniform scale, visibility and opacity in painter order', () => {
+void test('nested anchors inherit rotation, nonuniform scale, visibility and opacity in painter order', () => {
   const doc = scene(true);
   const layout = doc.layouts.landscape;
   layout.safeArea = { x: 10, y: 5, width: 300, height: 170 };
@@ -32,7 +32,7 @@ test('nested anchors inherit rotation, nonuniform scale, visibility and opacity 
   assert.deepEqual(drawScene(hidden).sprites.filter(s => s.kind !== 'reels').map(s => s.elementId), ['plate', 'frame']);
 });
 
-test('a shared asset uses instance-specific pivots and switches every mask at the same world anchor', () => {
+void test('a shared asset uses instance-specific pivots and switches every mask at the same world anchor', () => {
   const doc = scene(true);
   const right = doc.hierarchy.elements.find(e => e.id === 'right')!;
   Object.assign(right, { assetId: 'left', variantId: 'left-1' });
@@ -69,7 +69,7 @@ test('a shared asset uses instance-specific pivots and switches every mask at th
   assert.equal(back.scene.variants.length, 4);
 });
 
-test('grid cells share edges and symbols, with a single transform relative to the safe-area rest pose', () => {
+void test('grid cells share edges and symbols, with a single transform relative to the safe-area rest pose', () => {
   const doc = scene(true);
   const { placements } = doc.layouts.landscape;
   doc.layouts.landscape.safeArea = { x: 10, y: 5, width: 300, height: 170 };
@@ -97,7 +97,7 @@ test('grid cells share edges and symbols, with a single transform relative to th
   }
 });
 
-test('contact edge and opening center use cropped output pixels', () => {
+void test('contact edge and opening center use cropped output pixels', () => {
   const rgba = new Uint8Array(5 * 5 * 4);
   assert.throws(() => propPivot({ width: 5, height: 5 }, rgba));
   for (const offset of [4, 10, 11, 12]) rgba[offset * 4 + 3] = 255;
@@ -107,7 +107,7 @@ test('contact edge and opening center use cropped output pixels', () => {
   assert.deepEqual(framePivot({ ...crop, output: { width: 432, height: 68 } }, doc.grid.opening), { x: 216, y: 34 });
 });
 
-test('prop contact uses the silhouette even with haze below and beside the feet', () => {
+void test('prop contact uses the silhouette even with haze below and beside the feet', () => {
   const size = { width: 8, height: 6 };
   const rgba = new Uint8Array(8 * 6 * 4);
   const mark = (x: number, y: number, alpha: number) => { rgba[(8 * y + x) * 4 + 3] = alpha; };
@@ -118,7 +118,7 @@ test('prop contact uses the silhouette even with haze below and beside the feet'
   assert.deepEqual(propPivot(size, rgba), { x: 3, y: 4 });
 });
 
-test('a translucent prop uses half its peak alpha and rejects an empty cutout', () => {
+void test('a translucent prop uses half its peak alpha and rejects an empty cutout', () => {
   const size = { width: 3, height: 3 };
   const rgba = new Uint8Array(3 * 3 * 4);
   assert.throws(() => propPivot(size, rgba), /transparent cutout/);
@@ -143,7 +143,7 @@ function contactMask(...rectangles: [x: number, y: number, width: number, height
   return propPivot(size, rgba);
 }
 
-test('a flat prop stays centered when either end has a lower edge pixel or detached fleck', () => {
+void test('a flat prop stays centered when either end has a lower edge pixel or detached fleck', () => {
   const base = [9, 12, 54, 32] as const;
   assert.deepEqual(contactMask([...base]), { x: 36, y: 44 });
   assert.deepEqual(contactMask([...base], [10, 44, 1, 1]), { x: 36, y: 44 });
@@ -152,7 +152,7 @@ test('a flat prop stays centered when either end has a lower edge pixel or detac
   assert.deepEqual(contactMask([...base], [70, 40, 3, 4]), { x: 36, y: 44 });
 });
 
-test('prop contact keeps thin feet, including separate contacts at slightly different heights', () => {
+void test('prop contact keeps thin feet, including separate contacts at slightly different heights', () => {
   assert.deepEqual(contactMask([20, 10, 40, 20], [53, 30, 2, 12]), { x: 54, y: 42 });
   assert.deepEqual(contactMask([20, 10, 40, 20], [21, 30, 2, 12], [53, 31, 1, 10]), { x: 37.5, y: 42 });
   assert.deepEqual(contactMask([20, 10, 40, 20], [21, 30, 2, 12], [53, 31, 1, 14]), { x: 37.5, y: 45 });
@@ -162,12 +162,12 @@ test('prop contact keeps thin feet, including separate contacts at slightly diff
   assert.deepEqual(contactMask([20, 10, 40, 12], [21, 22, 2, 20], [53, 39, 1, 3]), { x: 37.5, y: 42 });
 });
 
-test('a translucent base can use faint support and ignore detached noise', () => {
+void test('a translucent base can use faint support and ignore detached noise', () => {
   assert.deepEqual(contactMask([9, 12, 54, 26, 100], [9, 38, 54, 6, 52],
     [62, 44, 1, 1, 52], [79, 60, 1, 3, 100], [30, 47, 30, 2, 45]), { x: 36, y: 44 });
 });
 
-test('a resampled frame maps the measured opening back to scene units around its output pivot', () => {
+void test('a resampled frame maps the measured opening back to scene units around its output pivot', () => {
   const doc = scene();
   const frame = doc.variants.find(v => v.assetId === 'frame')!;
   frame.crop.output = { width: 432, height: 68 };
@@ -179,7 +179,7 @@ test('a resampled frame maps the measured opening back to scene units around its
   assert.deepEqual(transformPoint(sprite.transform, { x: 416, y: 64 }), { x: 260, y: 150 });
 });
 
-test('resampling a rotated prop preserves its footprint, registered effects and local offsets', () => {
+void test('resampling a rotated prop preserves its footprint, registered effects and local offsets', () => {
   const doc = scene(true);
   const placements = doc.layouts.landscape.placements;
   Object.assign(placements.left!, { scaleX: 2, scaleY: 3, rotation: Math.PI / 2 });
@@ -203,7 +203,7 @@ test('resampling a rotated prop preserves its footprint, registered effects and 
   }
 });
 
-test('source-over uses straight alpha, sprite opacity, tint and inverse sampling at pixel centers', () => {
+void test('source-over uses straight alpha, sprite opacity, tint and inverse sampling at pixel centers', () => {
   const size = { width: 2, height: 1 };
   const base: Sprite = {
     kind: 'frame', elementId: 'frame', imageId: 'under', size, opacity: 1, tint: '#ffffff',

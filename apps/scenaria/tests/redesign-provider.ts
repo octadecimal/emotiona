@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { buffer, json } from 'node:stream/consumers';
 import sharp from 'sharp';
 import { bronze, cropSize, lanternCoverage } from '../tools/trial-scene.ts';
 export { cropSize, lanternCoverage } from '../tools/trial-scene.ts';
-import type { Graph } from '../../../libs/scenaria/provider/workflows.ts';
+import { Submission } from '../../../libs/scenaria/testing/comfy.ts';
 
 export const redesignPrompt = 'Give the left lantern alternating cobalt and ivory enamel stripes';
 export const colorPrompt = 'Make this cobalt blue';
@@ -49,7 +49,8 @@ export async function redesignProvider(comparison = false) {
   const gates = new Map<string, Promise<void>>();
   const submissionErrors = new Map<string, number>();
   const fixture = { seeds, methods, offline: false, rejectedDesigns: 0, requests: 0, unavailable, gates, submissionErrors };
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => { void serve(req, res); });
+  async function serve(req: IncomingMessage, res: ServerResponse) {
     try {
       fixture.requests++;
       const url = new URL(req.url!, 'http://localhost');
@@ -80,7 +81,7 @@ export async function redesignProvider(comparison = false) {
         return reply({ name: image.name, type: 'input', subfolder: '' });
       }
       if (pathname === '/prompt' && req.method === 'POST') {
-        const { client_id, prompt } = await json(req) as { client_id: string; prompt: Graph };
+        const { client_id, prompt } = Submission.parse(await json(req));
         const sampler = prompt['6'];
         const sampled = sampler?.class_type === 'KSampler';
         const input = String(prompt[sampled ? '9' : '1']?.inputs.image);
@@ -136,7 +137,7 @@ export async function redesignProvider(comparison = false) {
     } catch {
       res.writeHead(500).end();
     }
-  });
+  }
   await new Promise<void>((resolve, reject) => { server.once('error', reject).listen(0, '127.0.0.1', resolve); });
   const address = server.address();
   assert.ok(address && typeof address === 'object');

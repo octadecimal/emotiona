@@ -22,6 +22,7 @@ import { createProject, insertAccount } from '../../../libs/scenaria/projects/in
 import { claimNext, jobByRequest, settle } from '../../../libs/scenaria/queue/index.ts';
 import { editScene, initialize, openScene } from '../../../libs/scenaria/revisions/index.ts';
 import { archivedBuild, seedArtwork } from './revision-fixture.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'live-preview-'));
 const db = openDatabase(join(dir, 'demo.sqlite'));
@@ -106,7 +107,7 @@ const handler: Handler = {
   input(job) {
     if (plateFirst || job.projectId === projectId) return route(job).input(job);
     // This fixture supplies synthetic refinement rasters only.
-    return { async local() { return { kind: 'blocked', reason: 'missing_dependency' }; } };
+    return { local() { return promiseOf(() => { return { kind: 'blocked', reason: 'missing_dependency' }; }); } };
   },
   prepare: (job, result) => route(job).prepare(job, result),
   canPublish: (tx, job, step) => route(job).canPublish(tx, job, step),
@@ -204,9 +205,9 @@ async function close() {
   rmSync(dir, { recursive: true, force: true });
 }
 const timer = setInterval(() => { if (existsSync(stopFile)) void close(); }, 500);
-process.once('SIGINT', close);
-process.once('SIGTERM', close);
+process.once('SIGINT', () => { void close(); });
+process.once('SIGTERM', () => { void close(); });
 if (process.send) {
-  process.once('disconnect', close);
+  process.once('disconnect', () => { void close(); });
   process.send(url);
 }

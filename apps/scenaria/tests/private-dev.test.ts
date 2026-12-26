@@ -6,12 +6,15 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { hash } from '@node-rs/argon2';
 import { publishDirection } from '../../../libs/scenaria/concepts/index.ts';
-import { ConceptApproval, StartedConcept } from '../../../libs/scenaria/contracts/index.ts';
+import { JobSnapshot, JobView, ConceptApproval, StartedConcept } from '../../../libs/scenaria/contracts/index.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { insertAccount } from '../../../libs/scenaria/projects/index.ts';
 import { claimNext, settle } from '../../../libs/scenaria/queue/index.ts';
 import { seedArtwork } from './revision-fixture.ts';
 import 'tsx/esm';
+import { Session } from '../studio/home/http.ts';
+import { z } from 'zod';
+import { bodyOf, SessionToken, ProjectBody } from './response.ts';
 
 const { createApi } = await import('../api/http.ts');
 const origin = 'https://dev.example';
@@ -20,7 +23,7 @@ const html = '<script type="module" src="/assets/index-test.js"></script>';
 
 function session(response: { headers: Record<string, unknown>; json(): { csrfToken: string } }) {
   return { origin, cookie: String(response.headers['set-cookie']).split(';')[0]!,
-    'x-csrf-token': response.json().csrfToken };
+    'x-csrf-token': bodyOf(response, SessionToken).csrfToken };
 }
 
 function fixture(t: TestContext) {
@@ -43,7 +46,7 @@ function fixture(t: TestContext) {
   return { privateDevRoot, db, origin, key: randomBytes(32) };
 }
 
-test('private dev serves only the packaged editor and reports the running release', async t => {
+void test('private dev serves only the packaged editor and reports the running release', async t => {
   const options = fixture(t);
   const app = await createApi(options);
   try {
@@ -83,7 +86,7 @@ test('private dev serves only the packaged editor and reports the running releas
   }
 });
 
-test('private dev rejects invalid release metadata and missing editor entry points', async t => {
+void test('private dev rejects invalid release metadata and missing editor entry points', async t => {
   const options = fixture(t);
   const revision = join(options.privateDevRoot, 'REVISION');
   writeFileSync(revision, 'invalid');
@@ -93,25 +96,25 @@ test('private dev rejects invalid release metadata and missing editor entry poin
   await assert.rejects(createApi(options), /editor/);
 });
 
-test('private dev keeps sessions, projects and SSE but never queues generation', async t => {
+void test('private dev keeps sessions, projects and SSE but never queues generation', async t => {
   const options = fixture(t);
   const app = await createApi(options);
   try {
     await app.listen(0, '127.0.0.1');
     const guest = await app.inject('/session');
-    assert.equal(guest.json().generationDisabled, true);
+    assert.equal(bodyOf(guest, Session).generationDisabled, true);
     const password = await hash('test');
     options.db.write(tx => insertAccount(tx, 'ada', password));
     const login = await app.inject({ method: 'POST', url: '/session', headers: session(guest),
       payload: { username: 'ada', password: 'test' } });
     assert.equal(login.statusCode, 200);
-    assert.equal(login.json().generationDisabled, true);
+    assert.equal(bodyOf(login, Session).generationDisabled, true);
     const headers = session(login);
-    assert.equal((await app.inject({ url: '/session', headers })).json().generationDisabled, true);
+    assert.equal(bodyOf(await app.inject({ url: '/session', headers }), Session).generationDisabled, true);
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers, payload });
     const project = await post('/projects', { name: 'Synthetic', requestId: 'new' });
     assert.equal(project.statusCode, 201);
-    const base = '/projects/' + project.json().projectId;
+    const base = '/projects/' + bodyOf(project, ProjectBody).projectId;
     const command = { requestId: 'garden', payload: { kind: 'concept', prompt: 'A garden',
       dimensions: { width: 1152, height: 672 }, references: [] } };
     // A malformed body should reach each allowed command's own validator.
@@ -122,10 +125,10 @@ test('private dev keeps sessions, projects and SSE but never queues generation',
       base + '/concepts/confirm', base + '/concepts/draft', base + '/concepts/edit', base + '/refinements']) {
       const response = await post(url, command);
       assert.equal(response.statusCode, 503, url);
-      assert.match(response.json().message, /Generation is disabled/);
+      assert.match(bodyOf(response, z.object({ message: z.string() })).message, /Generation is disabled/);
     }
     assert.deepEqual((await app.inject({ url: '/projects', headers })).json(), [project.json()]);
-    assert.deepEqual((await app.inject({ url: base + '/jobs', headers })).json().jobs, []);
+    assert.deepEqual(bodyOf(await app.inject({ url: base + '/jobs', headers }), JobSnapshot).jobs, []);
     const stream = await fetch(await app.getUrl() + base + '/events', { headers, signal: AbortSignal.timeout(5000) });
     assert.equal(stream.headers.get('x-accel-buffering'), 'no');
     const reader = stream.body!.getReader();
@@ -141,7 +144,7 @@ test('private dev keeps sessions, projects and SSE but never queues generation',
   }
 });
 
-test('private dev enables concept and build submissions only for the configured account', async t => {
+void test('private dev enables concept and build submissions only for the configured account', async t => {
   const options = fixture(t);
   const app = await createApi({ ...options, privateDevGenerationUser: ' Ada ' });
   try {
@@ -153,12 +156,12 @@ test('private dev enables concept and build submissions only for the configured 
       payload: { username, password: 'test' } });
     const ada = await login('ada');
     const other = await login('other');
-    assert.equal(guest.json().generationDisabled, undefined);
-    assert.equal(other.json().generationDisabled, true);
-    assert.equal(ada.json().generationDisabled, undefined);
+    assert.equal(bodyOf(guest, Session).generationDisabled, undefined);
+    assert.equal(bodyOf(other, Session).generationDisabled, true);
+    assert.equal(bodyOf(ada, Session).generationDisabled, undefined);
     const headers = session(ada);
-    assert.equal((await app.inject({ url: '/session', headers })).json().generationDisabled, undefined);
-    assert.equal((await app.inject({ url: '/session', headers: session(other) })).json().generationDisabled, true);
+    assert.equal(bodyOf(await app.inject({ url: '/session', headers }), Session).generationDisabled, undefined);
+    assert.equal(bodyOf(await app.inject({ url: '/session', headers: session(other) }), Session).generationDisabled, true);
 
     const source = { width: 320, height: 192 };
     const input = { requestId: 'garden', payload: { kind: 'concept', prompt: 'A garden',
@@ -178,7 +181,7 @@ test('private dev enables concept and build submissions only for the configured 
     const base = '/projects/' + project.projectId;
     const otherProject = await post('/projects', { name: 'Other', requestId: 'other' }, session(other));
     assert.equal(otherProject.statusCode, 201);
-    assert.equal((await post('/projects/' + otherProject.json().projectId + '/jobs', input)).statusCode, 404);
+    assert.equal((await post('/projects/' + bodyOf(otherProject, ProjectBody).projectId + '/jobs', input)).statusCode, 404);
     assert.equal((await post(base + '/comparisons', {})).statusCode, 503);
 
     const { plan } = await seedArtwork(options.db, options.privateDevRoot, project.projectId, project.sceneId);
@@ -199,17 +202,17 @@ test('private dev enables concept and build submissions only for the configured 
     assert.equal(build?.state, 'queued');
     const cancel = await post(base + '/jobs/' + build.id + '/control', { kind: 'cancel' });
     assert.equal(cancel.statusCode, 200);
-    assert.equal(cancel.json().state, 'cancelled');
+    assert.equal(bodyOf(cancel, JobView).state, 'cancelled');
 
     options.db.write(tx => tx.run('UPDATE accounts SET username = ? WHERE id = ?', 'renamed', adaId));
-    assert.equal((await app.inject({ url: '/session', headers })).json().generationDisabled, true);
+    assert.equal(bodyOf(await app.inject({ url: '/session', headers }), Session).generationDisabled, true);
     assert.equal((await post(base + '/jobs', { ...input, requestId: 'denied' })).statusCode, 503);
   } finally {
     await app.close();
   }
 });
 
-test('an invalid private dev generation username keeps generation paused', async t => {
+void test('an invalid private dev generation username keeps generation paused', async t => {
   const options = fixture(t);
   const app = await createApi({ ...options, privateDevGenerationUser: 'ada,other' });
   try {
@@ -219,20 +222,20 @@ test('an invalid private dev generation username keeps generation paused', async
     const login = await app.inject({ method: 'POST', url: '/session', headers: session(guest),
       payload: { username: 'ada', password: 'test' } });
     assert.equal(login.statusCode, 200);
-    assert.equal(login.json().generationDisabled, true);
+    assert.equal(bodyOf(login, Session).generationDisabled, true);
     assert.equal((await app.inject({ method: 'POST', url: '/concepts', headers: session(login), payload: {} })).statusCode, 503);
   } finally {
     await app.close();
   }
 });
 
-test('private dev rejects local trials even when generation has a configured account', async t => {
+void test('private dev rejects local trials even when generation has a configured account', async t => {
   const options = { ...fixture(t), privateDevGenerationUser: 'ada' };
   await assert.rejects(createApi({ ...options, localComparison: true }), /Design tests require a local API/);
   await assert.rejects(createApi({ ...options, localControl: true }), /Design tests require a local API/);
 });
 
-test('only hosted loopback sign-ins use one valid Cloudflare address, never X-Forwarded-For', async t => {
+void test('only hosted loopback sign-ins use one valid Cloudflare address, never X-Forwarded-For', async t => {
   const { privateDevRoot, ...options } = fixture(t);
   for (const hosted of [true, false]) {
     const app = await createApi(hosted ? { ...options, privateDevRoot } : options);
@@ -244,7 +247,7 @@ test('only hosted loopback sign-ins use one valid Cloudflare address, never X-Fo
           method: 'POST', url: '/session', remoteAddress, payload: { username, password: 'test' },
           headers: {
             origin, cookie: String(guest.headers['set-cookie']).split(';')[0]!,
-            'x-csrf-token': guest.json().csrfToken, 'x-forwarded-for': '192.0.2.' + ++count,
+            'x-csrf-token': bodyOf(guest, SessionToken).csrfToken, 'x-forwarded-for': '192.0.2.' + ++count,
             ...(address !== undefined && { 'cf-connecting-ip': address }),
           },
         });
@@ -273,7 +276,7 @@ test('only hosted loopback sign-ins use one valid Cloudflare address, never X-Fo
   }
 });
 
-test('the private dev socket is the only host listener and the service has its own network', () => {
+void test('the private dev socket is the only host listener and the service has its own network', () => {
   const readDev = (name: string) =>
     readFileSync('hosted/dev/' + name, 'utf8').replaceAll('\r', '');
   const oldOwnedNames =
@@ -375,7 +378,7 @@ test('the private dev socket is the only host listener and the service has its o
   assert.match(edge, /stop just `scenaria-tunnel\.service`/);
 });
 
-test('the hosted dev API, worker, receiver and guides agree on every Scenaria name', () => {
+void test('the hosted dev API, worker, receiver and guides agree on every Scenaria name', () => {
   const read = (path: string) => readFileSync('./' + path, 'utf8').replaceAll('\r', '');
   const units = ['api.socket', 'api.service', 'worker.service', 'egress.service']
     .map(name => read('hosted/dev/scenaria-dev-' + name)).join('\n');

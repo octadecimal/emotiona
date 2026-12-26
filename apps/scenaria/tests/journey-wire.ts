@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { buffer, json } from 'node:stream/consumers';
 import sharp from 'sharp';
 import { Dimensions } from '../../../libs/scenaria/contracts/index.ts';
-import type { Graph } from '../../../libs/scenaria/provider/workflows.ts';
+import { Submission } from '../../../libs/scenaria/testing/comfy.ts';
 import { paintSample, png, themes } from './journey-provider.ts';
 
 // Local HTTP double for the packaged worker. Exercise its real HTTP client,
@@ -18,7 +18,8 @@ export async function journeyWire(host = '127.0.0.1', port = 0) {
   const plate = Promise.withResolvers<void>();
   let plateFile: string | undefined;
   let plateRequested = false;
-  const server = createServer(async (req, res) => {
+  const server = createServer((req, res) => { void serve(req, res); });
+  async function serve(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, 'http://127.0.0.1');
     res.setHeader('Content-Type', 'application/json');
     try {
@@ -39,7 +40,7 @@ export async function journeyWire(host = '127.0.0.1', port = 0) {
         uploads.set(image.name, Buffer.from(await image.arrayBuffer()));
         res.end(JSON.stringify({ name: image.name, type: 'input', subfolder: '' }));
       } else if (url.pathname === '/prompt' && req.method === 'POST') {
-        const { client_id, prompt } = await json(req) as { client_id: string; prompt: Graph };
+        const { client_id, prompt } = Submission.parse(await json(req));
         const name = prompt['8']?.inputs.filename_prefix;
         if (name !== 'scenaria_' + client_id) throw new Error('Uncorrelated request');
         const inputNode = prompt['9'] ?? prompt['1'];
@@ -85,7 +86,7 @@ export async function journeyWire(host = '127.0.0.1', port = 0) {
     } catch (error) {
       res.writeHead(400).end(JSON.stringify({ error: String(error) }));
     }
-  });
+  }
   server.listen(port, host);
   await once(server, 'listening');
   const address = server.address();

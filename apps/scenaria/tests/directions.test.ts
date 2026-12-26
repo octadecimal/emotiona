@@ -229,7 +229,7 @@ const corpus: [group: string, cases: [direction: string, expected: Layers][]][] 
 ];
 
 for (const [group, cases] of corpus) {
-  test(`concept text splits into layers: ${group}`, async t => {
+  void test(`concept text splits into layers: ${group}`, async t => {
     for (const [direction, expected] of cases) {
       await t.test(JSON.stringify(direction), () => {
         const { setting, finish, left, right } = readDirection(direction);
@@ -241,7 +241,7 @@ for (const [group, cases] of corpus) {
   });
 }
 
-test('repetitive text of the maximum length parses quickly', () => {
+void test('repetitive text of the maximum length parses quickly', () => {
   const fill = (text: string) => text.repeat(Math.ceil(8192 / text.length)).slice(0, 8192);
   const inputs = [
     'a' + ' '.repeat(8190) + 'b', 'a ' + ' '.repeat(8180) + 'on left', 'a,' + ' '.repeat(8189) + 'b', 'a' + '\n'.repeat(8190) + 'b',
@@ -262,7 +262,7 @@ test('repetitive text of the maximum length parses quickly', () => {
   }
 });
 
-test('a style names the medium only when the words describe one', () => {
+void test('a style names the medium only when the words describe one', () => {
   const region = { x: 0, y: 0, width: 100, height: 200 };
   const prop = (direction: string, name = 'Left subject') => propDirection({ name, region }, direction, true);
   for (const direction of ['A garden with a fountain styled like a dragon.', 'A temple in gold and bronze style.']) {
@@ -274,7 +274,7 @@ test('a style names the medium only when the words describe one', () => {
   assert.match(propDirection({ name: 'Prop', region: { ...region, width: 300 } }, 'A quiet harbor.', true), /its width filling/);
 });
 
-test('a name without words falls back to the default for its layer', () => {
+void test('a name without words falls back to the default for its layer', () => {
   const region = { x: 0, y: 0, width: 100, height: 200 };
   assert.match(propDirection({ name: '...', region }, 'A quiet harbor.', true),
     /illustration of one freestanding ornamental object\..*this theme: A quiet harbor\.$/);

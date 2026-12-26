@@ -11,7 +11,7 @@ function rectangle(w: number, h: number, dx = 0, dy = 0) {
   return { width, height, alpha };
 }
 
-test('prop shape and contact gates include the boundaries independently', () => {
+void test('prop shape and contact gates include the boundaries independently', () => {
   const prior = rectangle(20, 40);
   assert.deepEqual(scoreMask(prior, rectangle(18, 40), 'prop'), {
     rawIoU: .90, bottomDelta: 0, normalizedIoU: null, shapePass: true, contactPass: true, geometryPass: true,
@@ -32,7 +32,7 @@ test('prop shape and contact gates include the boundaries independently', () => 
   assert.equal(empty.geometryPass, false);
 });
 
-test('figure geometry uses only centered and uniformly scaled overlap', () => {
+void test('figure geometry uses only centered and uniformly scaled overlap', () => {
   const prior = rectangle(20, 20);
   const smaller = scoreMask(prior, rectangle(10, 10, 30, 30), 'figure');
   assert.equal(smaller.rawIoU, 0);

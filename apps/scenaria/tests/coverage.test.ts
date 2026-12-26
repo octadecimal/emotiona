@@ -47,7 +47,7 @@ for (let i = 0; i < 60; i++) {
   poses.push([`random ${i}`, pose(i % 2 ? random(-4, 4) : 0, flip * random(0.05, 3), random(0.05, 3), random(-60, 120), random(-40, 80))]);
 }
 
-test("the renderer's coverage is the worker's, byte for byte, wherever the reels are", () => {
+void test("the renderer's coverage is the worker's, byte for byte, wherever the reels are", () => {
   // An odd offset in memory, as a picture cut from a larger buffer can have.
   const shifted = new Uint8Array(mask.length + 1).subarray(1);
   shifted.set(mask);
@@ -64,7 +64,7 @@ test("the renderer's coverage is the worker's, byte for byte, wherever the reels
   assert.ok(shown > poses.length, `only ${shown} pictures show anything`);
 });
 
-test('the same picture read at another size keeps every pixel it shows', () => {
+void test('the same picture read at another size keeps every pixel it shows', () => {
   const pixels = new Uint8Array(800).map((_, i) => i % 4 === 3 || i >> 2 === 35 ? 255 : 0);
   const images = new Map([['mask', pixels]]);
   for (const size of [{ width: 20, height: 10 }, { width: 10, height: 20 }]) {
@@ -76,7 +76,7 @@ test('the same picture read at another size keeps every pixel it shows', () => {
   }
 });
 
-test('coverage refuses a missing, misshapen or colored mask and a flat transform', () => {
+void test('coverage refuses a missing, misshapen or colored mask and a flat transform', () => {
   const at = (imageId: string, transform = pose(0, 1, 1, 0, 0)) => () => coveragePicture({ transform, size, imageId },
     size, new Map([['mask', mask], ['short', mask.subarray(4)], ['red', mask.map((v, i) => i % 4 ? v : 9)]]));
   assert.throws(at('absent'), RangeError);

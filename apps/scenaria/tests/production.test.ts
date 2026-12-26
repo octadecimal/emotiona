@@ -4,7 +4,7 @@ import { drawScene } from '../../../libs/scenaria/scene/drawing.ts';
 import { scene } from '../../../libs/scenaria/testing/scenes.ts';
 import { brushMapping } from '../studio/production/brush.ts';
 
-test('a CSS circle becomes a rotated ellipse outside the old crop in full source coordinates', () => {
+void test('a CSS circle becomes a rotated ellipse outside the old crop in full source coordinates', () => {
   const fixture = scene(true);
   const { placements } = fixture.layouts.landscape;
   Object.assign(placements.pair!, { position: { x: 200, y: 10 }, rotation: Math.PI / 2, scaleX: 2 });

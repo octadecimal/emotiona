@@ -65,7 +65,7 @@ async function assertPicture(actual: Promise<{ rgba: Uint8Array }>, expected: Ui
   assert.ok(most <= 1, `differs by ${most} levels`);
 }
 
-test('a saved three-layer scene draws its known picture, takes edits and passes recovery checks', async t => {
+void test('a saved three-layer scene draws its known picture, takes edits and passes recovery checks', async t => {
   const { db, store, scope, scene, edit } = await saved(t);
   await assertPicture(renderBuild(store, scene), layerPicture());
   await assertPicture(renderBuild(store, scene, 0.5), layerPicture({ offset: 0.5 }));
@@ -77,14 +77,14 @@ test('a saved three-layer scene draws its known picture, takes edits and passes 
   validateInventory(db);
 });
 
-test('a saved scene whose concept could not be separated draws without a Frame and Panel', async t => {
+void test('a saved scene whose concept could not be separated draws without a Frame and Panel', async t => {
   const { db, store, scope, scene } = await saved(t, { frame: false, panel: false });
   await assertPicture(renderBuild(store, scene), layerPicture({ hidden: ['frame', 'panel'] }));
   assert.deepEqual(db.read(tx => openScene(tx, scope)).scene, scene);
   validateInventory(db);
 });
 
-test('a Foreground and a Panel cannot be refined alone', async t => {
+void test('a Foreground and a Panel cannot be refined alone', async t => {
   const { db, scope, scene } = await saved(t);
   for (const elementId of ['foreground', 'panel']) {
     assert.throws(() => db.write(tx => requestRefinement(tx, scope, { requestId: elementId, payload: { kind: 'refine',

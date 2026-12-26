@@ -5,7 +5,7 @@ import {
 } from '../../../libs/scenaria/contracts/index.ts';
 import { approval, scene, unbuilt } from '../../../libs/scenaria/testing/scenes.ts';
 
-test('round trips the identity, five roles and nested hierarchy without dropping fields', () => {
+void test('round trips the identity, five roles and nested hierarchy without dropping fields', () => {
   for (const document of [unbuilt, scene(), scene(true)]) {
     assert.deepEqual(SceneDocument.parse(JSON.parse(JSON.stringify(document))), document);
   }
@@ -14,7 +14,7 @@ test('round trips the identity, five roles and nested hierarchy without dropping
   assert.equal(SceneDocument.safeParse({ ...scene(), schemaVersion: 2 }).success, false);
 });
 
-test('rejects contradictory dimensions only for variants of the same source', () => {
+void test('rejects contradictory dimensions only for variants of the same source', () => {
   const doc = scene();
   const left = doc.variants[0]!;
   left.crop.source.width = 500;
@@ -57,14 +57,14 @@ const invalid: Record<string, (doc: BuiltScene) => void> = {
   },
 };
 for (const [name, mutate] of Object.entries(invalid)) {
-  test('rejects ' + name, () => {
+  void test('rejects ' + name, () => {
     const doc = scene(true);
     mutate(doc);
     assert.equal(SceneDocument.safeParse(doc).success, false);
   });
 }
 
-test('checks required roles, tree and source bounds before approval', () => {
+void test('checks required roles, tree and source bounds before approval', () => {
   const missing = structuredClone(approval);
   missing.elements = missing.elements.filter(e => e.kind !== 'reels');
   missing.roots = missing.roots.filter(id => id !== 'reels');
@@ -73,7 +73,7 @@ test('checks required roles, tree and source bounds before approval', () => {
   assert.equal(ApprovedBreakdown.safeParse({ ...approval, source: { width: 300, height: 180 } }).success, false);
 });
 
-test('a built scene can carry a reel mask, which an approved plan cannot', () => {
+void test('a built scene can carry a reel mask, which an approved plan cannot', () => {
   const doc = scene();
   doc.grid.maskId = 'reel-mask';
   assert.deepEqual(SceneDocument.parse(JSON.parse(JSON.stringify(doc))), doc);
@@ -81,7 +81,7 @@ test('a built scene can carry a reel mask, which an approved plan cannot', () =>
   assert.equal(ApprovedBreakdown.safeParse({ ...approval, grid: doc.grid }).success, false);
 });
 
-test('rejects malformed event payloads even inside a valid journal envelope', () => {
+void test('rejects malformed event payloads even inside a valid journal envelope', () => {
   const event = { type: 'job', jobId: 'j1', state: 'waiting', progress: 0.25 };
   const valid = { projectId: 'p', sequence: 7, event };
   assert.deepEqual(EventEnvelope.parse(valid), valid);
@@ -91,7 +91,7 @@ test('rejects malformed event payloads even inside a valid journal envelope', ()
   assert.equal(EventEnvelope.safeParse({ ...valid, sequence: 0 }).success, false);
 });
 
-test('checks extraction regions and correction points in full source pixels', () => {
+void test('checks extraction regions and correction points in full source pixels', () => {
   const source = { sourceId: 'concept', dimensions: { width: 20, height: 20 } };
   const input = { requestId: 'r', workflow: { id: 'demo', version: 'v1' } };
   const extract = { ...source, kind: 'extract', region: { x: 1, y: 0, ...source.dimensions } };

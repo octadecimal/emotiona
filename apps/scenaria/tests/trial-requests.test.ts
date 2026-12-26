@@ -10,12 +10,13 @@ import { restorePropSupport } from '../../../libs/scenaria/provider/prop-support
 import { lookupLayer } from '../../../libs/scenaria/provider/workflows.ts';
 import { frameRequests, longSides, prepareRequest } from '../tools/trial-requests.ts';
 import { cover, paintFrame } from './frame-fixture.ts';
+import { promiseOf } from '../../../libs/scenaria/testing/async.ts';
 
 const signal = new AbortController().signal;
 const region = { x: 200, y: 100, width: 830, height: 538 }, opening = { x: 295, y: 177, width: 640, height: 384 };
 const concept = 'Moonlit harbor at night, hand-painted gouache style. A weathered driftwood frame bound with rope.';
 
-test('each written arm adds one thing to the request before it', () => {
+void test('each written arm adds one thing to the request before it', () => {
   const { today, style, room } = frameRequests('Reel frame', region, opening, concept);
   assert.equal(today, frameDirection('Reel frame', region, opening, concept));
   const lead = ' one isolated, straight-on rectangular reel frame with four complete rails and all outer edges in view. ';
@@ -30,7 +31,7 @@ test('each written arm adds one thing to the request before it', () => {
   assert.notEqual(room, style);
 });
 
-test('the style is the phrase a prop request would get', () => {
+void test('the style is the phrase a prop request would get', () => {
   const opens = (name: string, direction: string) => frameRequests(name, region, opening, direction).style.split(' of one isolated')[0];
   assert.equal(opens('Reel frame', 'A painted jungle temple with a golden frame'), 'Stylized painted game asset illustration');
   assert.equal(opens('', 'Art deco casino lobby with a brass frame'), 'Art deco style game asset illustration');
@@ -41,7 +42,7 @@ test('the style is the phrase a prop request would get', () => {
   assert.ok(named.endsWith('\nApproved frame: Pixel art copper frame.'));
 });
 
-test('Kontext is told what to keep and which rails to add', () => {
+void test('Kontext is told what to keep and which rails to add', () => {
   const ask = (name: string, lacks?: ('top' | 'bottom')[]) => frameRequests(name, region, opening, concept, lacks).kontext;
   assert.equal(ask('Reel frame'), 'Replace everything around the frame with a plain flat light gray background, also inside its opening. '
     + 'Keep the frame exactly as it is, with the same colors, shading and painted style.');
@@ -63,10 +64,10 @@ function app(kind: 'frame' | 'prop', prompt: string, dimensions: { width: number
   const source = new Uint8Array(dimensions.width * dimensions.height * 4).fill(255);
   return prepareLayer({ requestId: kind, workflow: { id: 'flux-artwork', version: 'v2' }, seed: 9601,
     operation: { kind: 'regenerate', sourceId: 'concept', dimensions, region: crop, prompt } },
-  'same-prefix', async () => ({ source, ...(hole && { opening: hole }) }), signal);
+  'same-prefix', () => promiseOf(() => ({ source, ...(hole && { opening: hole }) })), signal);
 }
 
-test('a Today frame matches the app byte for byte, from the graph to the cutout', async () => {
+void test('a Today frame matches the app byte for byte, from the graph to the cutout', async () => {
   const frame = paintFrame();
   // A segmenter's mistakes must come out the same too: lost rail and kept backdrop.
   cover(frame.coverage, frame.render.width, { left: 150, top: 30, right: 200, bottom: 40 }, 0);
@@ -89,7 +90,7 @@ test('a Today frame matches the app byte for byte, from the graph to the cutout'
   assert.deepEqual([actual.fit!.columns.length, actual.fit!.rows.length], [frame.crop.width, frame.crop.height]);
 });
 
-test('a painting the app rejects is rejected with the same message', async () => {
+void test('a painting the app rejects is rejected with the same message', async () => {
   const frame = paintFrame();
   cover(frame.coverage, frame.render.width, { left: 40, top: 30, right: 344, bottom: 226 }, 0);
   cover(frame.coverage, frame.render.width, { left: 40, top: 30, right: 80, bottom: 226 }, 255);
@@ -114,7 +115,7 @@ function paintProp(width: number, height: number) {
   return { rgba, coverage };
 }
 
-test('a prop painted at the app\'s size matches the app byte for byte', async () => {
+void test('a prop painted at the app\'s size matches the app byte for byte', async () => {
   const dimensions = { width: 480, height: 336 }, prompt = 'Stylized painted game asset illustration of a bronze urn.';
   const theirs = await app('prop', prompt, dimensions, propRegion);
   const ours = await prepareRequest({ name: 'prop', kind: 'prop', workflow: 'flux-artwork', prompt, seed: 9601,
@@ -132,7 +133,7 @@ test('a prop painted at the app\'s size matches the app byte for byte', async ()
   await assert.rejects(ours.finish(new Uint8Array(decoded.length).fill(255)), /no usable single silhouette/);
 });
 
-test('the painting size is an input and the cutout keeps the approved size', async () => {
+void test('the painting size is an input and the cutout keeps the approved size', async () => {
   const frame = paintFrame();
   const sizes = await Promise.all([768, 960].map(async longSide => {
     const job = await prepareRequest({ name: 'frame', kind: 'frame', workflow: 'flux-artwork', prompt: 'A frame', seed: 9602,
@@ -145,7 +146,7 @@ test('the painting size is an input and the cutout keeps the approved size', asy
   assert.deepEqual(sizes, [{ width: 768, height: 496 }, { width: 960, height: 624 }]);
 });
 
-test('Kontext sees the plain crop of the source picture, or a wider one', async () => {
+void test('Kontext sees the plain crop of the source picture, or a wider one', async () => {
   const dimensions = { width: 480, height: 336 }, frame = paintFrame();
   const rgba = new Uint8Array(dimensions.width * dimensions.height * 4);
   for (let i = 0; i < rgba.length / 4; i++) rgba.set([i % dimensions.width % 256, Math.floor(i / dimensions.width) % 256, 90, 255], i * 4);
@@ -174,7 +175,7 @@ test('Kontext sees the plain crop of the source picture, or a wider one', async 
   await assert.rejects(prepareRequest({ ...run, kind: 'prop' }, 'crop'), /A frame needs an opening/);
 });
 
-test('a prop at a larger size keeps its region, with either workflow', async () => {
+void test('a prop at a larger size keeps its region, with either workflow', async () => {
   const dimensions = { width: 480, height: 336 };
   const picture = new Uint8Array(dimensions.width * dimensions.height * 4);
   for (let i = 0; i < picture.length / 4; i++) picture.set([i % dimensions.width % 256, Math.floor(i / dimensions.width) % 256, 90, 255], i * 4);
@@ -220,7 +221,7 @@ test('a prop at a larger size keeps its region, with either workflow', async () 
   }
 });
 
-test('the app never imports the trial runner', () => {
+void test('the app never imports the trial runner', () => {
   const root = resolve(import.meta.dirname, '..');
   const files = globSync(['{api,hosted,studio,worker}/**/*.{ts,tsx}', '../../libs/scenaria/**/*.{ts,tsx}'], { cwd: root })
     .filter(file => !file.split(/[\\/]/).includes('node_modules'));

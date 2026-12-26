@@ -6,7 +6,7 @@ export const judged = Object.freeze(['reels', 'frameBehind', 'foregroundHidden',
 export type Judged = typeof judged[number];
 /** Rows no marker sees. */
 export type Row = Judged | 'built' | 'conceptCheck' | 'atRest';
-export const rows: readonly Row[] = Object.freeze(['built', 'conceptCheck', ...judged, 'atRest']);
+export const rows = Object.freeze(['built', 'conceptCheck', ...judged, 'atRest'] as const);
 
 const answer = z.boolean().nullable();
 export const Marks = z.strictObject({
@@ -64,6 +64,7 @@ export function score(outcome: Outcome): Verdict[] {
 }
 
 export type Count = { faults: number; of: number; split: number };
+const Counts = z.record(z.enum(rows), z.object({ faults: z.number(), of: z.number(), split: z.number() }));
 
 /** Counts for each method. Nothing is left out: every outcome adds to `runs` and to each row that applies to it. */
 export function tally(outcomes: readonly Outcome[]) {
@@ -71,7 +72,7 @@ export function tally(outcomes: readonly Outcome[]) {
   for (const outcome of outcomes) {
     const { arm, screen } = outcome;
     const counts = arms.get(arm) ?? { runs: 0, screens: 0, frameKept: 0, misplaced: 0, clean: 0,
-      rows: Object.fromEntries(rows.map(row => [row, { faults: 0, of: 0, split: 0 }])) as Record<Row, Count> };
+      rows: Counts.parse(Object.fromEntries(rows.map(row => [row, { faults: 0, of: 0, split: 0 }] as const))) };
     arms.set(arm, counts);
     counts.runs++;
     const verdicts = score(outcome);

@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { renderBuild } from '../../worker/build.ts';
+import { Session } from '../../studio/home/http.ts';
 import { getArtwork } from '../../../../libs/scenaria/artwork/index.ts';
 import { BuiltScene, FrozenApproval, type VariantRef } from '../../../../libs/scenaria/contracts/index.ts';
 import { snapshot } from '../../../../libs/scenaria/jobs/index.ts';
@@ -305,7 +306,8 @@ test('two independent concepts become editable scenes with isolated, preserved r
       for (const { tool, x, y } of strokes) {
         await button(page, tool).click();
         const screen = await marks.locator('g').evaluate((group, point) => {
-          const matrix = (group as unknown as SVGGElement).getScreenCTM()!;
+          if (!(group instanceof SVGGraphicsElement)) throw new Error('Expected an SVG group');
+          const matrix = group.getScreenCTM()!;
           const screen = new DOMPoint(point.x, point.y).matrixTransform(matrix);
           return { x: screen.x, y: screen.y };
         }, { x: x + .5, y: y + .5 });
@@ -554,7 +556,7 @@ test('only the Desktop preview turns on the material redesign route', async ({ p
       const session = page.waitForResponse(response =>
         new URL(response.url()).pathname === '/session' && response.request().method() === 'POST');
       await signIn(page, stack);
-      expect((await (await session).json()).localMaterialRouting).toBe(routed);
+      expect(Session.parse(await (await session).json()).localMaterialRouting).toBe(routed);
     } finally {
       await stack.close();
       // A Desktop preview keeps its evidence. This one has none.

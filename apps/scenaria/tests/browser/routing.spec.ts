@@ -7,7 +7,11 @@ import { saveScene } from './stored-scene.ts';
 
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const scene = (stack: Stack) => stack.db.read(tx => openScene(tx, stack.scope).scene) as BuiltScene;
+const scene = (stack: Stack) => {
+  const document = stack.db.read(tx => openScene(tx, stack.scope).scene);
+  if (document.state !== 'built') throw new Error('Expected a built fixture scene');
+  return document;
+};
 function leftVariant(scene: BuiltScene) {
   return scene.hierarchy.elements.flatMap(e => e.id === 'left' && 'variantId' in e ? [e.variantId] : [])[0]!;
 }

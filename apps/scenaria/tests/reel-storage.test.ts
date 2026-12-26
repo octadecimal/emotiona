@@ -44,7 +44,7 @@ async function fixture(t: TestContext, maskSize = size, picture?: Buffer) {
   const id = 'left-with-mask';
   await store.publish(projectId, { variant: { ...alternate, id }, prompt: 'garden', provider: 'fixture', model: 'test',
     workflow: { id: 'test', version: '1' }, settings: {}, references: [], derivatives: ['reel-mask'] },
-  [{ id, bytes: await sharp(syntheticImages().get('left-1')!, { raw: { width: 40, height: 80, channels: 4 } }).png().toBuffer() },
+  [{ id, bytes: await sharp(syntheticImages().get('left-1'), { raw: { width: 40, height: 80, channels: 4 } }).png().toBuffer() },
     { id: 'reel-mask', bytes }]);
   const scope = { ownerId, projectId };
   const start = (maskId: string) => {
@@ -54,7 +54,7 @@ async function fixture(t: TestContext, maskSize = size, picture?: Buffer) {
   return { db, scope, store, start, alternate };
 }
 
-test('a saved reel mask cuts the reels the worker draws, and survives edits and recovery checks', async t => {
+void test('a saved reel mask cuts the reels the worker draws, and survives edits and recovery checks', async t => {
   const { db, scope, store, start } = await fixture(t);
   const first = start('reel-mask');
   const images = new Map([...syntheticImages(), ['reel-mask', readBack(arch)]]);
@@ -69,7 +69,7 @@ test('a saved reel mask cuts the reels the worker draws, and survives edits and 
   validateInventory(db);
 });
 
-test('a prop in a scene with a reel mask can still be refined', async t => {
+void test('a prop in a scene with a reel mask can still be refined', async t => {
   const { db, scope, start } = await fixture(t);
   const { revisionId } = start('reel-mask');
   const { id } = db.write(tx => requestRefinement(tx, scope, { requestId: 'blue', payload: { kind: 'refine',
@@ -77,14 +77,14 @@ test('a prop in a scene with a reel mask can still be refined', async t => {
   assert.equal(db.read(tx => frozen(tx, scope.projectId, id)).grid.maskId, 'reel-mask');
 });
 
-test('a scene cannot name a missing reel mask or one of another size', async t => {
+void test('a scene cannot name a missing reel mask or one of another size', async t => {
   const missing = await fixture(t);
   assert.throws(() => missing.start('absent'), RevisionMissing);
   const small = await fixture(t, { width: 160, height: 90 });
   assert.throws(() => small.start('reel-mask'), RevisionMissing);
 });
 
-test('a scene cannot use the reel mask of another project', async t => {
+void test('a scene cannot use the reel mask of another project', async t => {
   const { db, scope, store, start, alternate } = await fixture(t);
   const other = db.write(tx => createProject(tx, scope.ownerId, { requestId: 'other', name: 'Other' }).project);
   const png = (channels: 1 | 4, width: number, height: number) =>
@@ -97,7 +97,7 @@ test('a scene cannot use the reel mask of another project', async t => {
   assert.throws(() => start('their-mask'), RevisionMissing);
 });
 
-test('the worker refuses a reel mask that is not a solid gray picture', async t => {
+void test('the worker refuses a reel mask that is not a solid gray picture', async t => {
   for (const [name, picture] of Object.entries(await badMasks(size))) {
     const { store, start } = await fixture(t, size, picture);
     await assert.rejects(renderBuild(store, start('reel-mask')), ReelMaskError, name);

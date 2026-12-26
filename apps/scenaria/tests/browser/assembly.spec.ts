@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { z } from 'zod';
 import { scene, syntheticImages } from '../../../../libs/scenaria/testing/index.ts';
 import { homePreview } from '../home-preview.ts';
 
@@ -24,7 +25,7 @@ test('return to a waiting build, ignore late events and recover a blocked assemb
     current.job = job;
     const project = row.project;
     const posts: string[] = [];
-    page.on('request', r => { if (r.method() === 'POST') posts.push(r.postDataJSON().kind); });
+    page.on('request', r => { if (r.method() === 'POST') posts.push(z.object({ kind: z.string() }).parse(r.postDataJSON()).kind); });
     const projectStatus = page.getByRole('complementary', { name: 'Project tools' }).getByRole('status');
     async function expectWaiting() {
       await expect(page.getByRole('heading', { name: 'Waiting for ComfyUI', exact: true })).toBeVisible();
@@ -93,7 +94,7 @@ test('an in-flight build opens the first editable revision without navigating or
       const id = route.request().url().split('/').at(-1)!;
       const variant = doc.variants.find(v => v.id === id || Object.values(v.effects ?? {}).includes(id));
       if (!variant) return route.continue();
-      const body = await sharp(images.get(id)!, { raw: { ...variant.crop.output, channels: 4 } }).png().toBuffer();
+      const body = await sharp(images.get(id), { raw: { ...variant.crop.output, channels: 4 } }).png().toBuffer();
       await route.fulfill({ body, contentType: 'image/png' });
     });
     await page.route('**/scene', route => route.fulfill({ json: { scene: doc } }));

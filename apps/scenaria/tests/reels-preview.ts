@@ -184,9 +184,9 @@ async function close() {
   rmSync(dir, { recursive: true, force: true });
 }
 const timer = setInterval(() => { if (existsSync(stopFile)) void close(); }, 500);
-process.once('SIGINT', close);
-process.once('SIGTERM', close);
+process.once('SIGINT', () => { void close(); });
+process.once('SIGTERM', () => { void close(); });
 if (process.send) {
-  process.once('disconnect', close);
+  process.once('disconnect', () => { void close(); });
   process.send(url);
 }

@@ -12,6 +12,7 @@ import { openDatabase } from '../../../../libs/scenaria/persistence/src/index.ts
 import { enqueue, getJob, queueMigrations } from '../../../../libs/scenaria/queue/index.ts';
 import { syntheticImages } from '../../../../libs/scenaria/testing/index.ts';
 import { createComfyProvider, selectConceptWorkflow } from '../../../../libs/scenaria/provider/index.ts';
+import { promiseOf } from '../../../../libs/scenaria/testing/async.ts';
 
 const dimensions = { width: 320, height: 176 };
 const pixels = syntheticImages().get('painting')!.slice(0, 320 * 176 * 4);
@@ -25,7 +26,7 @@ const input = OperationInput.parse({
 const { signal } = new AbortController();
 const endpoint = (t: TestContext) => serve(t, png, model);
 
-test('probes the pinned graph and model without dispatching work', async t => {
+void test('probes the pinned graph and model without dispatching work', async t => {
   const { provider, requests, fake } = await endpoint(t);
   assert.equal(await provider.probe?.({ ...workflow, version: 'v0' }), 'unknown_workflow');
   await assert.rejects(provider.probe(workflow, AbortSignal.abort()), { name: 'AbortError' });
@@ -50,16 +51,16 @@ test('probes the pinned graph and model without dispatching work', async t => {
   assert.ok(requests.every(url => url.pathname.startsWith('/object_info/')));
 });
 
-test('invalid recorded workflows and runtime choices cannot select the default or an upgrade', () => {
+void test('invalid recorded workflows and runtime choices cannot select the default or an upgrade', () => {
   const invalid = { name: 'ProviderError', kind: 'failed' };
   for (const version of ['', '../v1', 'v 1']) {
     assert.throws(() => selectConceptWorkflow({ ...workflow, version }, 'latest'), invalid);
   }
-  assert.throws(() => selectConceptWorkflow(null as never), invalid);
-  assert.throws(() => selectConceptWorkflow(workflow, 'automatic' as never), invalid);
+  assert.throws(() => { Reflect.apply(selectConceptWorkflow, undefined, [null]); }, invalid);
+  assert.throws(() => { Reflect.apply(selectConceptWorkflow, undefined, [workflow, 'automatic']); }, invalid);
 });
 
-test('a missing recorded version requires an explicit upgrade before dispatch', async t => {
+void test('a missing recorded version requires an explicit upgrade before dispatch', async t => {
   const { provider, requests } = await endpoint(t);
   const old = { ...workflow, version: 'v0' };
   assert.deepEqual(selectConceptWorkflow(), workflow);
@@ -75,7 +76,7 @@ test('a missing recorded version requires an explicit upgrade before dispatch', 
   assert.throws(() => selectConceptWorkflow({ ...old, id: 'other' }, 'latest'));
 });
 
-test('renders only the declared graph and returns original bytes, RGBA and separate provenance', async t => {
+void test('renders only the declared graph and returns original bytes, RGBA and separate provenance', async t => {
   const { provider, submitted, requests } = await endpoint(t);
   const { result, provenance, png: original } = await provider.runWithProvenance(input, signal);
   const { prompt, client_id } = await submitted;
@@ -99,7 +100,7 @@ test('renders only the declared graph and returns original bytes, RGBA and separ
   });
 });
 
-test('the worker receives the generated seed, settings and original PNG from a single submission', async t => {
+void test('the worker receives the generated seed, settings and original PNG from a single submission', async t => {
   const { provider, submitted, requests } = await endpoint(t);
   const result = await runOperation(provider, { ...input, seed: undefined }, signal);
   const sampler = (await submitted).prompt['6']!.inputs;
@@ -112,14 +113,14 @@ test('the worker receives the generated seed, settings and original PNG from a s
   assert.equal(requests.filter(url => url.pathname === '/prompt').length, 1);
 });
 
-test('negative zero is recorded as the same zero seed sent over JSON', async t => {
+void test('negative zero is recorded as the same zero seed sent over JSON', async t => {
   const { provider, submitted } = await endpoint(t);
   const result = await runOperation(provider, { ...input, seed: -0 }, signal);
   assert.equal((await submitted).prompt['6']!.inputs.seed, 0);
   assert.equal(result.provenance?.seed, 0);
 });
 
-test('only correlated sampler steps reach the reporter and a silent peer cannot retain the socket', { timeout: 5000 }, async t => {
+void test('only correlated sampler steps reach the reporter and a silent peer cannot retain the socket', { timeout: 5000 }, async t => {
   const { provider, submitted, connected, polled, fake, promptId } = await serve(t, png, model, true);
   fake.pending = true;
   fake.ignoreClose = true;
@@ -145,7 +146,7 @@ test('only correlated sampler steps reach the reporter and a silent peer cannot 
   assert.deepEqual(seen, [{ step: 3, total: 20 }, { step: 7, total: 20 }]);
 });
 
-test('losing the progress socket clears the count and keeps polling for a concept', { timeout: 5000 }, async t => {
+void test('losing the progress socket clears the count and keeps polling for a concept', { timeout: 5000 }, async t => {
   const { provider, connected, polled, fake, promptId } = await serve(t, png, model, true);
   fake.pending = true;
   const sampled = Promise.withResolvers<void>();
@@ -163,13 +164,13 @@ test('losing the progress socket clears the count and keeps polling for a concep
   assert.deepEqual((await running).rgba, pixels);
 });
 
-test('a provider without a progress socket still returns its concept', async t => {
+void test('a provider without a progress socket still returns its concept', async t => {
   const { provider } = await endpoint(t);
   const result = await provider.run(input, signal, () => assert.fail('unexpected provider progress'));
   assert.deepEqual(result.rgba, pixels);
 });
 
-test('rejects graph, path and address injection, unsupported references and invalid sizes locally', async t => {
+void test('rejects graph, path and address injection, unsupported references and invalid sizes locally', async t => {
   const { provider, requests } = await endpoint(t);
   for (const extra of [{ graph: {} }, { endpoint: 'https://example.org' }, { filename: 'private.png' },
     { references: ['art'] }, { dimensions: { width: 17, height: 64 } },
@@ -180,7 +181,7 @@ test('rejects graph, path and address injection, unsupported references and inva
   assert.equal(requests.length, 0);
 });
 
-test('never fetches a different job, graph, client, file or failed result', async t => {
+void test('never fetches a different job, graph, client, file or failed result', async t => {
   for (const change of [{ otherId: true }, { otherGraph: true }, { otherClient: true }, { wrongPromptId: true },
     { oldPrefix: true }, { otherOutputClient: true }, { extraImage: true },
     { output: { subfolder: '..' } }, { output: { filename: 'unrelated_00001_.png' } },
@@ -192,7 +193,7 @@ test('never fetches a different job, graph, client, file or failed result', asyn
   }
 });
 
-test('rejects redirects, oversized bodies, malformed data, wrong formats and different dimensions', async t => {
+void test('rejects redirects, oversized bodies, malformed data, wrong formats and different dimensions', async t => {
   for (const change of [{ redirect: true }, { viewStatus: 404 },
     { image: Buffer.alloc(9 * 1024 * 1024) },
     { image: Buffer.alloc(9 * 1024 * 1024), chunked: true },
@@ -205,7 +206,7 @@ test('rejects redirects, oversized bodies, malformed data, wrong formats and dif
   }
 });
 
-test('a transient output download error interrupts the attempt', async t => {
+void test('a transient output download error interrupts the attempt', async t => {
   for (const viewStatus of [408, 429, 500, 503, 504]) {
     const { provider, fake, requests } = await endpoint(t);
     fake.viewStatus = viewStatus;
@@ -214,7 +215,7 @@ test('a transient output download error interrupts the attempt', async t => {
   }
 });
 
-test('the queue never resubmits a completed generation after a gateway timeout fetching its PNG', async t => {
+void test('the queue never resubmits a completed generation after a gateway timeout fetching its PNG', async t => {
   const { provider, fake, requests } = await endpoint(t);
   fake.viewStatus = 504;
   const root = mkdtempDisposableSync(join(tmpdir(), 'scenaria-download-'));
@@ -224,7 +225,7 @@ test('the queue never resubmits a completed generation after a gateway timeout f
   const job = db.write(tx => enqueue(tx, 'project', 'concept', {}));
   const handler: Handler = {
     input: () => ({ workflow, operation: input.operation }),
-    async prepare() { throw new Error('Unexpected result'); },
+    prepare() { return promiseOf(() => { throw new Error('Unexpected result'); }); },
     canPublish: () => false,
     publish() { throw new Error('Unexpected publication'); },
   };
@@ -237,14 +238,14 @@ test('the queue never resubmits a completed generation after a gateway timeout f
   assert.equal(saved.retries, 0);
 });
 
-test('a lost view reply remains interrupted even after the workflow completed', async t => {
+void test('a lost view reply remains interrupted even after the workflow completed', async t => {
   const { provider, fake, requests } = await endpoint(t);
   fake.dropView = true;
   await assert.rejects(provider.run(input, signal), { kind: 'interrupted' });
   assert.equal(requests.at(-1)?.pathname, '/view');
 });
 
-test('distinguishes a rejected workflow from an uncertain server failure without leaking the reply', async t => {
+void test('distinguishes a rejected workflow from an uncertain server failure without leaking the reply', async t => {
   for (const rejection of [400, 503]) {
     const { provider, requests, fake } = await endpoint(t);
     fake.rejection = rejection;
@@ -253,7 +254,7 @@ test('distinguishes a rejected workflow from an uncertain server failure without
   }
 });
 
-test('lost replies and timeouts interrupt once, and cancellation never drains a shared queue', async t => {
+void test('lost replies and timeouts interrupt once, and cancellation never drains a shared queue', async t => {
   for (const mode of ['lost', 'timeout', 'abort']) {
     const { fake, origin, requests, submitted } = await endpoint(t);
     fake.drop = mode === 'lost';

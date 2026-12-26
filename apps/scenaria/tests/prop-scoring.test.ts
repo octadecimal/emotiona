@@ -20,23 +20,23 @@ function prop(change: Partial<ScoredProp> = {}): ScoredProp {
 }
 const rows = (faults: PropFault[]) => faults.map(({ row, fails }) => fails ? row : row + ' (reported)');
 
-test('a clean prop on its ground line has no faults', () => {
+void test('a clean prop on its ground line has no faults', () => {
   assert.deepEqual(scoreProp(prop()), []);
   assert.deepEqual(scoreProp(prop({ method: 'today' })), []);
 });
 
-test('the limits are the plan\'s', () => {
+void test('the limits are the plan\'s', () => {
   assert.deepEqual({ ...propLimits }, { visible: 128, square: 8, edgeRun: 8, contact: 0.05, halo: 40, core: 3, reach: 4 });
   assert.ok(Object.isFrozen(propLimits));
 });
 
-test('a rejected prop skips the other rows', () => {
+void test('a rejected prop skips the other rows', () => {
   const marks = [{ ...clean(), leftover: mask(body), otherObject: true }, clean()];
   assert.deepEqual(scoreProp(prop({ rejected: 'Generated prop has no usable single silhouette', alpha: mask({ ...body, top: 0 }), marks })),
     [{ row: 'rejected', fails: true, measure: 1 }]);
 });
 
-test('the largest square is measured across rows and columns', () => {
+void test('the largest square is measured across rows and columns', () => {
   assert.equal(largestSquare(mask(), size), 0);
   assert.equal(largestSquare(mask({ left: 5, top: 5, right: 25, bottom: 12 }), size), 7);
   assert.equal(largestSquare(mask({ left: 5, top: 5, right: 12, bottom: 40 }), size), 7);
@@ -48,7 +48,7 @@ test('the largest square is measured across rows and columns', () => {
   assert.throws(() => largestSquare(new Uint8Array(4), size), RangeError);
 });
 
-test('leftover fails when an 8 by 8 square fits inside it', () => {
+void test('leftover fails when an 8 by 8 square fits inside it', () => {
   const patch = (side: number): Box => ({ left: 40, top: 60, right: 40 + side, bottom: 60 + side });
   const marked = (...boxes: Box[]) => [{ ...clean(), leftover: mask(...boxes) }, { ...clean(), leftover: mask(...boxes) }];
   assert.deepEqual(scoreProp(prop({ marks: marked(patch(8)) })), [{ row: 'leftover', fails: true, measure: 8, markers: [0, 1] }]);
@@ -58,7 +58,7 @@ test('leftover fails when an 8 by 8 square fits inside it', () => {
   assert.deepEqual(rows(scoreProp(prop({ method: 'today', marks: marked(patch(8)) }))), ['leftover']);
 });
 
-test('only pixels at least half opaque count as leftover', () => {
+void test('only pixels at least half opaque count as leftover', () => {
   const beside: Box = { left: 90, top: 60, right: 104, bottom: 74 };
   const marks = [{ ...clean(), leftover: mask(beside) }, { ...clean(), leftover: mask(beside) }];
   // Marked but clear, then faint, then half opaque.
@@ -70,7 +70,7 @@ test('only pixels at least half opaque count as leftover', () => {
   assert.deepEqual(scoreProp(prop({ marks: loose })), []);
 });
 
-test('a fault that only one marker sees still fails', () => {
+void test('a fault that only one marker sees still fails', () => {
   const patch = mask({ left: 40, top: 60, right: 52, bottom: 72 });
   assert.deepEqual(scoreProp(prop({ marks: [clean(), { ...clean(), leftover: patch }] })),
     [{ row: 'leftover', fails: true, measure: 12, markers: [1] }]);
@@ -78,7 +78,7 @@ test('a fault that only one marker sees still fails', () => {
     [{ row: 'design', fails: true, measure: 1, markers: [0] }]);
 });
 
-test('touching an edge of the crop for more than 8 px in a row fails', () => {
+void test('touching an edge of the crop for more than 8 px in a row fails', () => {
   const touching = (box: Box) => scoreProp(prop({ alpha: mask(body, box) }));
   assert.deepEqual(touching({ left: 40, top: 0, right: 49, bottom: 20 }), [{ row: 'edge', fails: true, measure: 9 }]);
   assert.deepEqual(touching({ left: 40, top: 0, right: 48, bottom: 20 }), []);
@@ -92,7 +92,7 @@ test('touching an edge of the crop for more than 8 px in a row fails', () => {
   assert.equal(edgeRun(mask({ left: 0, top: 0, right: 6, bottom: 6 }), size), 6);
 });
 
-test('a contact point over 5% of the crop\'s height off the ground line fails Kontext', () => {
+void test('a contact point over 5% of the crop\'s height off the ground line fails Kontext', () => {
   // 5% of 100 rows is 5.
   assert.deepEqual(scoreProp(prop({ contact: 85 })), []);
   assert.deepEqual(scoreProp(prop({ contact: 95 })), []);
@@ -102,7 +102,7 @@ test('a contact point over 5% of the crop\'s height off the ground line fails Ko
   assert.deepEqual(scoreProp(prop({ contact: 60, cutOff: true })), []);
 });
 
-test('today\'s method is not failed by the rows that need the concept', () => {
+void test('today\'s method is not failed by the rows that need the concept', () => {
   const marks = [{ ...clean(), otherObject: true }, { ...clean(), gains: ['a second flame'] }];
   const faults = scoreProp(prop({ method: 'today', contact: 70, marks }));
   assert.deepEqual(rows(faults), ['design (reported)', 'contact (reported)']);
@@ -112,7 +112,7 @@ test('today\'s method is not failed by the rows that need the concept', () => {
   assert.ok(!passes(same));
 });
 
-test('a prop whose masks differ in size is refused', () => {
+void test('a prop whose masks differ in size is refused', () => {
   assert.throws(() => scoreProp(prop({ alpha: new Uint8Array(10) })), RangeError);
   assert.throws(() => scoreProp(prop({ marks: [clean(), { ...clean(), leftover: new Uint8Array(10) }] })), RangeError);
 });
@@ -129,7 +129,7 @@ function scene(rim?: number, depth = 2, inner = 60, outer = 30) {
   return paleHalo(rgba, alpha, size);
 }
 
-test('the pale halo is the share of the outline lighter than both sides', () => {
+void test('the pale halo is the share of the outline lighter than both sides', () => {
   // The outline of a 60 by 70 box is 256 pixels.
   assert.deepEqual(scene(), { share: 0, measured: 256 });
   assert.deepEqual(scene(100), { share: 1, measured: 256 });
@@ -143,7 +143,7 @@ test('the pale halo is the share of the outline lighter than both sides', () => 
   assert.equal(scene(100, 12).share, 0);
 });
 
-test('the pale halo skips outline with nothing to compare on one side', () => {
+void test('the pale halo skips outline with nothing to compare on one side', () => {
   // A stem 4 px wide has no pixel 3 px inside its outline.
   const stem = mask({ left: 58, top: 10, right: 62, bottom: 90 }), rgba = new Uint8Array(stem.length * 4).fill(255);
   assert.deepEqual(paleHalo(rgba, stem, size), { share: 0, measured: 0 });
@@ -156,7 +156,7 @@ function results(fail: (method: Method, concept: number, index: number) => PropF
 }
 const fault = (row: PropFault['row'], fails = true): PropFault[] => [{ row, fails, measure: 1 }];
 
-test('Kontext qualifies with 12 of 16 passes and at least two in each concept', () => {
+void test('Kontext qualifies with 12 of 16 passes and at least two in each concept', () => {
   assert.deepEqual(qualify(results(() => undefined)), {
     passed: 16, complete: true, qualifies: true, sharedFailures: { today: 0, kontext: 0 },
     perConcept: { 'concept-0': 4, 'concept-1': 4, 'concept-2': 4, 'concept-3': 4 },
@@ -172,7 +172,7 @@ test('Kontext qualifies with 12 of 16 passes and at least two in each concept', 
   assert.deepEqual([hidden.passed, hidden.perConcept['concept-2'], hidden.qualifies], [13, 1, false]);
 });
 
-test('Kontext may fail the shared rows at most twice more than today', () => {
+void test('Kontext may fail the shared rows at most twice more than today', () => {
   const shared = (kontext: number, today: number) => qualify(results((method, concept, index) =>
     concept * 4 + index < (method === 'kontext' ? kontext : today) ? fault(method === 'kontext' ? 'leftover' : 'edge') : undefined));
   assert.deepEqual(shared(2, 0).sharedFailures, { today: 0, kontext: 2 });
@@ -188,7 +188,7 @@ test('Kontext may fail the shared rows at most twice more than today', () => {
   assert.equal(qualify(results(method => method === 'today' ? fault('design', false) : undefined)).sharedFailures.today, 0);
 });
 
-test('an incomplete set of results cannot qualify', () => {
+void test('an incomplete set of results cannot qualify', () => {
   const all = results(() => undefined);
   assert.equal(qualify(all.slice(1)).qualifies, false);
   assert.equal(qualify(all.filter(result => result.concept !== 'concept-3')).qualifies, false);

@@ -392,9 +392,10 @@ test('the published demo serves the comparison journey and read-only recovery', 
     }
   });
   try {
-    const [url] = await once(server, 'message');
+    const url: unknown = (await once(server, 'message'))[0];
     await page.setViewportSize({ width: 1524, height: 840 });
-    await page.goto(url as string);
+    if (typeof url !== 'string') throw new Error('Expected a preview URL');
+    await page.goto(url);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const inspector = page.getByRole('region', { name: 'Inspector', exact: true });
     await inspector.getByRole('button', { name: 'Left lantern', exact: true }).click();
@@ -455,13 +456,14 @@ test('deferred review focus does not interrupt a Find shortcut', async ({ page }
   const keep = page.getByRole('button', { name: 'Keep original', exact: true });
   await expect(keep).toBeVisible();
   await keep.evaluate(button => {
-    const frame = window.requestAnimationFrame;
+    const frame = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => {
       window.requestAnimationFrame = frame;
       window.addEventListener('release-review-focus', () => frame(callback), { once: true });
       return 0;
     };
-    (button as HTMLButtonElement).click();
+    if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a button');
+      button.click();
   });
   await expect(keep).toBeHidden();
   await page.keyboard.press('/');

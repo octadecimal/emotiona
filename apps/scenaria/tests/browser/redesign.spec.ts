@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
+import { z } from 'zod';
+import { CandidateBody, CandidateJob, SceneBody, SessionToken } from '../response.ts';
 import { renderBuild } from '../../worker/build.ts';
-import { ComparisonReadiness, ComparisonReceipt, JobSnapshot } from '../../../../libs/scenaria/contracts/index.ts';
+import { ComparisonReadiness, ComparisonReceipt, JobSnapshot, JobView } from '../../../../libs/scenaria/contracts/index.ts';
 import type { BuiltScene, Point, VariantRef } from '../../../../libs/scenaria/contracts/index.ts';
 import { getArtwork } from '../../../../libs/scenaria/artwork/index.ts';
 import { appendChat } from '../../../../libs/scenaria/jobs/index.ts';
@@ -30,7 +32,11 @@ import { saveScene } from './stored-scene.ts';
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 type Candidate = ReturnType<typeof candidate>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const scene = (stack: Stack) => stack.db.read(tx => openScene(tx, stack.scope).scene) as BuiltScene;
+const scene = (stack: Stack) => {
+  const document = stack.db.read(tx => openScene(tx, stack.scope).scene);
+  if (document.state !== 'built') throw new Error('Expected a built fixture scene');
+  return document;
+};
 const saved = (page: Page) => expect(page.locator('.workbench-bar').getByText('Saved', { exact: true })).toBeVisible();
 
 async function openProject(page: Page, stack: { origin: string }) {
@@ -55,7 +61,7 @@ async function openCandidate(page: Page, number: number): Promise<Candidate> {
   await expect(compare).toBeVisible({ timeout: 15_000 });
   const response = page.waitForResponse(r => r.url().includes('/candidates/') && r.request().method() === 'GET');
   await compare.click();
-  return (await response).json();
+  return CandidateBody.parse(await (await response).json());
 }
 
 async function pixels(stack: Stack, id: string) {
@@ -72,7 +78,7 @@ async function score(stack: Stack, item: Candidate, reference: VariantRef, subje
     const alpha = await image.extractChannel((await image.metadata()).hasAlpha ? 'alpha' : 0).raw().toBuffer();
     return { ...ref.crop.output, alpha };
   }
-  const original = await stack.store.read(stack.scope.projectId, String(settings.originalId));
+  const original = await stack.store.read(stack.scope.projectId, z.string().parse(settings.originalId));
   return scoreDesign(await mask(reference), await mask(variant), Buffer.from(original.bytes), subject);
 }
 
@@ -213,7 +219,7 @@ test('v4 retries the same seed and publishes a scored redesign for Compare, Appl
     expect(result.finished.geometryPass).toBeTruthy();
     expect(result.finished.bottomDelta).toBe(0);
     expect(result.priorMask.rawIoU).toBe(1);
-    const evidence = item.artwork.settings.settings as { restoredSupportPixels: number };
+    const evidence = z.object({ restoredSupportPixels: z.number() }).parse(item.artwork.settings.settings);
     expect(evidence.restoredSupportPixels).toBeGreaterThan(0);
     expect(result.finished.rawIoU).toBeGreaterThan(result.preRecovery.rawIoU);
     expect(requestedStripes(result.unmasked, prior.crop.output.width)).toBeTruthy();
@@ -316,31 +322,31 @@ test('correction offsets and deliberate pivots resolve to the expected rendered 
     await openProject(page, stack);
     const origin = stack.origin + '/projects/' + stack.scope.projectId;
     const session = await page.request.get(stack.origin + '/session');
-    const headers = { origin: stack.origin, 'x-csrf-token': (await session.json()).csrfToken as string };
-    const get = async (path: string) => {
+    const headers = { origin: stack.origin, 'x-csrf-token': SessionToken.parse(await session.json()).csrfToken };
+    const get = async <T>(path: string, schema: z.ZodType<T>) => {
       const result = await page.request.get(origin + path);
       expect(result.ok()).toBe(true);
-      return result.json();
+      return schema.parse(await result.json());
     };
-    const post = async (path: string, data: object) => {
+    const post = async <T>(path: string, data: object, schema: z.ZodType<T>) => {
       const result = await page.request.post(origin + path, { headers, data });
       expect(result.status()).toBe(201);
-      return result.json();
+      return schema.parse(await result.json());
     };
     const selection = (variantId: string) => ({ revisionId: scene(stack).revisionId, elementId: 'left', variantId });
     const command = (edit: Edit) => post('/scene/commands', { command: {
       commandId: randomUUID(), expectedRevision: scene(stack).revisionId, target: 'left', edit,
-    } });
+    } }, SceneBody);
     const apply = (item: Candidate) => post('/candidates/apply', {
       ...selection(item.current), requestId: randomUUID(), candidateId: item.artwork.variant.id,
-    });
+    }, SceneBody);
     async function submit(variantId: string, change: object, files = {}): Promise<Candidate> {
       const job = await post('/refinements', { ...files, requestId: randomUUID(),
         payload: { kind: 'refine', ...selection(variantId), change },
-      });
-      await expect.poll(async () => (await get('/jobs/' + job.id)).state).toBe('completed');
-      const { result } = await get('/jobs/' + job.id);
-      return get('/candidates/' + result.variantId);
+      }, JobView);
+      await expect.poll(async () => (await get('/jobs/' + job.id, JobView)).state).toBe('completed');
+      const { result } = await get('/jobs/' + job.id, CandidateJob);
+      return get('/candidates/' + result.variantId, CandidateBody);
     }
 
     await command({ type: 'MoveElement', position: { x: 45, y: 130 } });
@@ -367,7 +373,7 @@ test('correction offsets and deliberate pivots resolve to the expected rendered 
     const id = automatic.artwork.variant.id;
     const deliberate = { x: 16, y: 71 };
     await command({ type: 'SetPivot', variantId: id, pivot: deliberate });
-    const adjusted = await get('/candidates/' + id) as Candidate;
+    const adjusted = await get('/candidates/' + id, CandidateBody);
     expect(adjusted.pivot).toEqual(deliberate);
     const overridden = scene(stack);
     expect(overridden.layouts).toEqual(autoScene.layouts);
@@ -375,8 +381,8 @@ test('correction offsets and deliberate pivots resolve to the expected rendered 
     expect(worldContact(overridden, { x: 20, y: 75 })).not.toEqual(floor);
     await assertPose(stack, overridden, adjusted, { x: 20, y: 75 }, anchor, { x: 50, y: 136 });
     await command({ type: 'SelectVariant', variantId: correctionId });
-    expect((await get('/candidates/' + id)).pivot).toEqual(deliberate);
-    await apply(await get('/candidates/' + id));
+    expect((await get('/candidates/' + id, CandidateBody)).pivot).toEqual(deliberate);
+    await apply(await get('/candidates/' + id, CandidateBody));
     await assertPose(stack, scene(stack), adjusted, { x: 20, y: 75 }, anchor, { x: 50, y: 136 });
 
     await command({ type: 'SelectVariant', variantId: 'left-1' });
@@ -400,7 +406,7 @@ test('paired API survives a lost response and reconnect without submitting again
   try {
     await openProject(page, stack);
     const path = stack.origin + '/projects/' + stack.scope.projectId;
-    const csrf = (await (await page.request.get(stack.origin + '/session')).json()).csrfToken;
+    const csrf = SessionToken.parse(await (await page.request.get(stack.origin + '/session')).json()).csrfToken;
     const ready = ComparisonReadiness.parse(await (await page.request.get(path + '/comparisons')).json());
     const action = { ...ready.eligible.find(e => e.elementId === 'left'), actionId: randomUUID(),
       intent: 'appearance', prompt: colorPrompt };
@@ -530,7 +536,7 @@ test('compare both in the editor, preserve the split and reopen with three saved
     // does not wait for an enabled button, so finish that read first.
     const restored = page.waitForResponse(async response => {
       if (!response.url().endsWith('/scene') || response.request().method() !== 'GET' || !response.ok()) return false;
-      const { scene: saved } = await response.json() as { scene: BuiltScene };
+      const { scene: saved } = SceneBody.parse(await response.json());
       return saved.hierarchy.elements.some(e => e.id === 'left' && e.kind === 'prop' && e.variantId === 'left-1');
     });
     await button(page, 'Restore Original').click();
@@ -692,7 +698,7 @@ test('Desktop launcher uses independent opt-ins and recovers the workspace on re
     child.stdout.resume();
     stop = async () => {
       if (child.exitCode === null) child.stdin.end('q\n');
-      const [code] = await exit;
+      const code: unknown = (await exit)[0];
       expect(code, diagnostics).toBe(0);
     };
     await expect.poll(async () => {
@@ -771,7 +777,7 @@ test('Desktop launcher defaults to Scenaria directories without touching old one
     child.stdout.resume();
     stop = async () => {
       if (child.exitCode === null) child.stdin.end('q\n');
-      const [code] = await exit;
+      const code: unknown = (await exit)[0];
       expect(code, diagnostics).toBe(0);
     };
     await expect.poll(async () => {
@@ -924,7 +930,7 @@ test('a reviewed redesign must be refreshed after competing edits and respects a
     await compare.click();
     await expect(button(page, 'Apply Structure Control')).toBeEnabled();
     const path = stack.origin + '/projects/' + stack.scope.projectId;
-    const csrf = (await (await page.request.get(stack.origin + '/session')).json()).csrfToken;
+    const csrf = SessionToken.parse(await (await page.request.get(stack.origin + '/session')).json()).csrfToken;
     async function otherTabEdit(edit: Edit) {
       const response = await page.request.post(path + '/scene/commands', {
         headers: { origin: stack.origin, 'x-csrf-token': csrf },
