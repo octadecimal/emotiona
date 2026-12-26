@@ -10,9 +10,12 @@ import {
 } from "mechanaria-studio-editing/mode-map";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { Icon } from "mechanaria-studio-parts/icon";
+import {
+  CheckMark,
+  OrchestrationButton,
+} from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
-import { useId, useMemo } from "react";
-import { eventLook } from "./events.ts";
+import { useId } from "react";
 
 const states = {
   loading: ["Loading", "Not designed yet."],
@@ -35,11 +38,7 @@ export function ModeMapLabel({ studio }: { readonly studio: Studio }) {
           <span className="ui-sr-only"> (an event has no orchestration)</span>
         )}
       </span>
-      {missing && (
-        <span className="mode-map-bad" aria-hidden="true">
-          <Icon name="error" />
-        </span>
-      )}
+      {missing && <CheckMark status="error" aria-hidden="true" />}
     </span>
   );
 }
@@ -49,6 +48,9 @@ export function ModeMapView({ studio }: { readonly studio: Studio }) {
   const { game } = useReadable(studio.document);
   const preview = useReadable(studio.preview);
   const current = currentEvent(studio.rounds, preview);
+  // With no picture after a failed build, the game is in no state at all.
+  const failed = preview.picture === "none" && preview.failure !== undefined;
+  const state = failed ? undefined : preview.lifecycle;
   const modesId = useId();
   return (
     <div className="mode-map">
@@ -66,17 +68,17 @@ export function ModeMapView({ studio }: { readonly studio: Studio }) {
         </p>
       </div>
       <ol className="mode-map-life" aria-label="Lifecycle">
-        {map.states.map((state) => {
-          const [title, about] = states[state];
+        {map.states.map((one) => {
+          const [title, about] = states[one];
           return (
             <li
-              key={state}
+              key={one}
               className="mode-map-state"
-              aria-current={preview.lifecycle === state ? "step" : undefined}
+              aria-current={state === one ? "step" : undefined}
             >
               <h2>{title}</h2>
               <p>{about}</p>
-              {state === "idle" && map.idle.length > 0 && (
+              {one === "idle" && map.idle.length > 0 && (
                 <ul>
                   {map.idle.map((start) => (
                     <Start key={start.at} studio={studio} start={start} />
@@ -88,7 +90,10 @@ export function ModeMapView({ studio }: { readonly studio: Studio }) {
         })}
       </ol>
       <div className="mode-map-back">
-        <span>round complete, shown equals settled</span>
+        <span>
+          <span className="ui-sr-only">From Presenting back to Idle: </span>
+          round complete, shown equals settled
+        </span>
       </div>
       <section className="mode-map-modes" aria-labelledby={modesId}>
         <div className="mode-map-modes-head">
@@ -137,8 +142,7 @@ export function ModeMapView({ studio }: { readonly studio: Studio }) {
 }
 
 function useModeMap(studio: Studio): ModeMapData {
-  const { game, reading } = useReadable(studio.document);
-  return useMemo(() => readModeMap({ game, reading }), [game, reading]);
+  return readModeMap(useReadable(studio.document));
 }
 
 function Mode({
@@ -182,7 +186,7 @@ function Mode({
 
 function Row({
   studio,
-  row: { kind, answered, by, claimedBy, sharedWith },
+  row: { name, answered, by, claimedBy, sharedWith },
   where,
   current,
 }: {
@@ -192,22 +196,18 @@ function Row({
   readonly current: boolean;
 }) {
   const missing = answered === "missing";
-  const { name, icon } = eventLook(kind);
+  const shared =
+    sharedWith === undefined
+      ? undefined
+      : `The same orchestration${by.length > 1 ? "s answer" : " answers"} this event in ${sharedWith}`;
   return (
     <li
       className="mode-map-row"
       data-answered={answered}
       aria-current={current ? "true" : undefined}
     >
-      {missing && (
-        <span className="mode-map-bad" aria-hidden="true">
-          <Icon name="error" />
-        </span>
-      )}
-      <span className="mode-map-event">
-        <Icon name={icon} />
-        {name}
-      </span>
+      {missing && <CheckMark status="error" aria-hidden="true" />}
+      <span className="mode-map-event">{name}</span>
       <span className="mode-map-arrow" aria-hidden="true">
         →
       </span>
@@ -230,18 +230,14 @@ function Row({
           <Claim key={answer.at} studio={studio} answer={answer} />
         ))}
       </div>
-      {sharedWith !== undefined && (
-        <Chip
-          variant="outline"
-          className="mode-map-shared"
-          title={`The same orchestration answers this event in ${sharedWith}`}
-        >
-          shared
+      {shared !== undefined && (
+        <Chip variant="outline" className="mode-map-shared" title={shared}>
+          shared<span className="ui-sr-only">. {shared}</span>
         </Chip>
       )}
       {missing && (
         <p>
-          The math package records this event{where}. The game cannot run until
+          The package records this event{where}. The game cannot run until
           something answers it.
         </p>
       )}
@@ -275,7 +271,9 @@ function Start({
 }) {
   return (
     <li className="mode-map-row">
-      <span className="mode-map-source">{source}</span>
+      <span className="mode-map-source" title={source}>
+        {source}
+      </span>
       <span className="mode-map-arrow" aria-hidden="true">
         →
       </span>
@@ -297,22 +295,16 @@ function Orchestrated({
 }) {
   const { opened } = useReadable(studio.selection);
   const target = { kind: "orchestration", at } as const;
-  const content = (
-    <>
-      <Icon name="orch" />
-      <span>{title}</span>
-    </>
-  );
   if (!studio.selection.canOpen(target)) {
     return (
       <span className="mode-map-text" title={title}>
-        {content}
+        <Icon name="orch" />
+        <span>{title}</span>
       </span>
     );
   }
   return (
-    <button
-      type="button"
+    <OrchestrationButton
       className="mode-map-link"
       title={title}
       aria-current={
@@ -322,7 +314,7 @@ function Orchestrated({
       }
       onClick={() => studio.selection.open(target)}
     >
-      {content}
-    </button>
+      {title}
+    </OrchestrationButton>
   );
 }

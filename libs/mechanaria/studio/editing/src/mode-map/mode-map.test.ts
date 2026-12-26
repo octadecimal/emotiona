@@ -6,6 +6,7 @@ import {
   standInMath,
   standInRound,
 } from "../stand-in/index.ts";
+import { eventName } from "./events.ts";
 import { currentEvent, readModeMap } from "./index.ts";
 
 const runs = [{ block: "wait-for-time", ms: 1 }];
@@ -73,6 +74,25 @@ describe("the mode map", () => {
       "waiting",
       "presenting",
     ]);
+  });
+
+  it("names each event as the Round view does", async () => {
+    const { modes } = await read();
+    expect(modes[0]?.rows.map(({ name }) => name)).toEqual([
+      "round started",
+      "spin started",
+      "grid revealed",
+      "award applied",
+      "round completed",
+    ]);
+    // A kind that is also a name of every object.
+    expect(eventName("constructor")).toBe("constructor");
+  });
+
+  it("works the map out once for each reading", async () => {
+    const { studio } = await openStandIn();
+    const state = studio.document.read();
+    expect(readModeMap(state)).toBe(readModeMap(state));
   });
 
   it("lists several answers by phase", async () => {

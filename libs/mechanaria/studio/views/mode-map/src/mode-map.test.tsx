@@ -3,6 +3,7 @@ import { userEvent } from "@testing-library/user-event";
 import {
   openStandIn,
   standInGame,
+  standInMath,
   type StandInOptions,
 } from "mechanaria-studio-editing/stand-in";
 import { afterEach, describe, expect, it } from "vitest";
@@ -29,6 +30,30 @@ const answered = {
         on: { round: "round-started" },
         do: runs,
       },
+      tidy: {
+        title: "Tidy up",
+        on: { round: "round-started" },
+        phase: "after",
+        do: runs,
+      },
+      pay: {
+        title: "Pay at the start",
+        on: { round: "round-started", claims: ["award-applied"] },
+        phase: "before",
+        do: runs,
+      },
+      key: {
+        title: "Spin with Space",
+        on: { target: "input", event: "spinPressed" },
+        do: [
+          {
+            block: "call",
+            target: "network",
+            trigger: "requestRound",
+            with: { bet: { from: "shown.bet" } },
+          },
+        ],
+      },
       gone: {
         title: "Hold while disconnected",
         on: { target: "network", event: "disconnected" },
@@ -52,6 +77,20 @@ async function open(options: StandInOptions = { document: answered }) {
     </>,
   );
   return stand;
+}
+
+/** The stand-in studio with other math, to have what its own does not. */
+async function withMath(change: Partial<typeof standInMath>) {
+  const { studio } = await openStandIn({ document: answered });
+  const state = studio.document.read();
+  const changed = {
+    ...state,
+    reading: { ...state.reading, math: { ...standInMath, ...change } },
+  };
+  return {
+    ...studio,
+    document: { ...studio.document, read: () => changed },
+  };
 }
 
 const row = (mode: string, name: string) => {
@@ -90,22 +129,13 @@ describe("the mode map", () => {
       within(started)
         .getAllByRole("button")
         .map((one) => one.textContent),
-    ).toEqual(["Clear the marks", "Begin"]);
+    ).toEqual(["Clear the marks", "Pay at the start", "Begin", "Tidy up"]);
     expect(row("Base game", "round completed").textContent).toContain(
       "Answered with nothing",
     );
     expect(screen.getByRole("heading", { name: "At any time" })).toBeDefined();
     expect(screen.getByText("network.disconnected")).toBeDefined();
     expect(screen.queryByText(/no answer/i)).toBeNull();
-  });
-
-  it("names each event as the Round view does", async () => {
-    await open();
-    expect(
-      [...document.querySelectorAll(".mode-map-event")].map(
-        (one) => one.textContent,
-      ),
-    ).toEqual(["round started", "round completed"]);
   });
 
   it("shows a missing answer as an error, also on the tab", async () => {
@@ -151,14 +181,68 @@ describe("the mode map", () => {
   });
 
   it("changes with the game", async () => {
-    const { studio } = await open();
-    act(() => {
-      studio.document.run({
-        command: "set-setting",
-        at: { link: "frontend/children/button", name: "label" },
-        value: "Go on",
-      });
+    const { studio, storage } = await open();
+    expect(screen.queryByText("No orchestration")).toBeNull();
+    storage.file = unanswered;
+    await act(() => studio.document.reload());
+    expect(screen.getAllByText("No orchestration")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Begin" })).toBeNull();
+  });
+
+  it("marks no state when the first build of the preview failed", async () => {
+    const { preview } = await open();
+    act(() =>
+      preview.set({ picture: "none", lifecycle: "loading", failure: "No." }),
+    );
+    expect(current()).toEqual([]);
+    act(() => preview.set({ picture: "building", lifecycle: "loading" }));
+    expect(current()).toEqual(["Loading"]);
+  });
+
+  it("says in words where the line under the states goes", async () => {
+    await open();
+    expect(document.querySelector(".mode-map-back")?.textContent).toBe(
+      "From Presenting back to Idle: round complete, shown equals settled",
+    );
+  });
+
+  it("shows a claimed event and all three phases", async () => {
+    const studio = await withMath({
+      events: ["round-started", "award-applied"],
     });
-    expect(row("Base game", "round started").textContent).toContain("Begin");
+    render(<ModeMapView studio={studio} />);
+    const started = row("Base game", "round started");
+    expect(
+      [...started.querySelectorAll(".mode-map-answer")].map(
+        (one) => one.textContent,
+      ),
+    ).toEqual([
+      "beforeClear the marks",
+      "beforePay at the start",
+      "mainBegin",
+      "afterTidy up",
+    ]);
+    expect(row("Base game", "award applied").textContent).toContain(
+      "claimed byPay at the start",
+    );
+  });
+
+  it("says in the second mode what it shares with the first", async () => {
+    const studio = await withMath({ modes: ["base", "free-spins"] });
+    render(<ModeMapView studio={studio} />);
+    expect(row("Base game", "round started").textContent).not.toContain(
+      "shared",
+    );
+    expect(row("Free spins", "round started").textContent).toContain(
+      "shared. The same orchestrations answer this event in Base game",
+    );
+  });
+
+  it("puts what asks for a round in Idle", async () => {
+    await open();
+    const idle = screen.getByRole("heading", { name: "Idle" }).closest("li");
+    expect(idle?.textContent).toContain("input.spinPressed");
+    expect(idle?.textContent).toContain("Spin with Space");
+    expect(idle?.textContent).not.toContain("Hold while disconnected");
   });
 });

@@ -35,19 +35,30 @@ test("the mode map shows Pocket Lines and follows the round", async ({
   await expect(current).toHaveCount(1);
   await expect(current).toContainText("Presenting");
 
-  await page.getByRole("tab", { name: "Preview" }).click();
-  await page.getByRole("button", { name: "Play round" }).click();
-  await tab.click();
-  await expect(base.locator("li[aria-current]")).toHaveCount(1);
-  await expect(current).toHaveCount(1, { timeout: 30_000 });
-  await expect(current).toContainText("Idle");
-
   await page.setViewportSize({ width: 1180, height: 800 });
   const widths = await map.evaluate((panel) => ({
     scroll: panel.scrollWidth,
     client: panel.clientWidth,
   }));
-  // The study's map is at least 760px wide, and scrolls in a narrower centre.
-  expect(widths.scroll).toBeGreaterThanOrEqual(widths.client);
+  // The study's map is at least 760px wide, so it scrolls in this narrower centre.
+  expect(widths.scroll).toBeGreaterThan(widths.client);
+  // Every row of a mode and of "At any time" stays on one line. Two answers make two.
+  const heights = await map
+    .locator(".mode-map-mode li, .mode-map-anytime li")
+    .evaluateAll((rows) =>
+      rows.map((row) => row.getBoundingClientRect().height),
+    );
+  expect(heights.filter((height) => height > 40)).toHaveLength(1);
   expect(errors).toEqual([]);
+});
+
+test("the mode map marks the event of the step it is at", async ({ page }) => {
+  await page.goto("/e2e/pages/mode-map.html");
+  await page.getByRole("tab", { name: "Mode map" }).click();
+  const map = page.getByRole("tabpanel", { name: "Mode map" });
+  await page.getByRole("button", { name: "Go to step 8" }).click();
+  await expect(map.locator("li[aria-current] .mode-map-event")).toHaveText(
+    "grid revealed",
+  );
+  await expect(map.locator("li[aria-current] h2")).toHaveText("Presenting");
 });

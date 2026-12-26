@@ -7,11 +7,14 @@ import type { Game } from "mechanaria-engine-core/document";
 import type { Reading } from "../document/index.ts";
 import type { PreviewState } from "../preview/index.ts";
 import type { SampleRound } from "../rounds/index.ts";
+import { eventName } from "./events.ts";
 
 export type MapAnswer = KindAnswers["by"][number];
 
 export interface MapRow {
   readonly kind: string;
+  /** In words, as in "wins evaluated". */
+  readonly name: string;
   readonly answered: KindAnswers["answered"];
   /** By phase: before, main, after. */
   readonly by: readonly MapAnswer[];
@@ -47,13 +50,26 @@ export interface ModeMapView {
 
 const phases = ["before", "main", "after"] as const;
 
+type MapReading = Pick<Reading, "world" | "math" | "graph">;
+
+const maps = new WeakMap<MapReading, ModeMapView>();
+
+/** The map of a document, worked out once for each reading of it. */
 export function readModeMap({
   game,
   reading,
 }: {
   readonly game: Game;
-  readonly reading: Pick<Reading, "world" | "math" | "graph">;
+  readonly reading: MapReading;
 }): ModeMapView {
+  const known = maps.get(reading);
+  if (known) return known;
+  const made = workOut(game, reading);
+  maps.set(reading, made);
+  return made;
+}
+
+function workOut(game: Game, reading: MapReading): ModeMapView {
   const map = modeMap(game, reading.world, reading.math);
   const modes = map.modes.map(({ mode, events }) => ({
     mode,
@@ -86,6 +102,7 @@ export function readModeMap({
 function rowOf({ kind, answered, by, claimedBy }: KindAnswers): MapRow {
   return {
     kind,
+    name: eventName(kind),
     answered,
     by: phases.flatMap((phase) => by.filter((one) => one.phase === phase)),
     claimedBy,
@@ -93,10 +110,12 @@ function rowOf({ kind, answered, by, claimedBy }: KindAnswers): MapRow {
 }
 
 function sameAnswers(row: MapRow, other: MapRow): boolean {
+  const answers = ({ by }: MapRow) =>
+    by.map(({ phase, at }) => `${phase} ${at}`).join();
   return (
     row.kind === other.kind &&
     row.answered === "answered" &&
-    row.by.map(({ at }) => at).join() === other.by.map(({ at }) => at).join()
+    answers(row) === answers(other)
   );
 }
 
