@@ -3,14 +3,14 @@
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
-    "lint": "cd ../.. && eslint --config apps/scenaria/eslint.config.mjs --max-warnings 0 apps/scenaria libs/scenaria",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test \"{api,hosted,studio,worker,tests,tools}/**/*.test.{ts,mjs}\" \"../../libs/scenaria/**/*.test.{ts,mjs}\"",
-    "prebuild": "node -e \"require('node:fs').rmSync('dist/node', { recursive: true, force: true })\"",
-    "build": "tsc -p tsconfig.build.json && vite build studio --outDir ../dist/harness --emptyOutDir",
+    "lint": "tsc -p ../../libs/shared/scene/tsconfig.build.json && cd ../.. && eslint --config apps/scenaria/eslint.config.mjs --max-warnings 0 apps/scenaria libs/scenaria",
+    "typecheck": "tsc -p ../../libs/shared/scene/tsconfig.build.json && tsc --noEmit",
+    "test": "tsc -p ../../libs/shared/scene/tsconfig.build.json && node --test \"{api,hosted,studio,worker,tests,tools}/**/*.test.{ts,mjs}\" \"../../libs/scenaria/**/*.test.{ts,mjs}\"",
+    "prebuild": "node -e \"for (const dir of ['dist/node', '../../libs/shared/scene/dist']) require('node:fs').rmSync(dir, { recursive: true, force: true })\"",
+    "build": "tsc -p ../../libs/shared/scene/tsconfig.build.json && tsc -p tsconfig.build.json && vite build studio --outDir ../dist/harness --emptyOutDir",
     "preview": "vite preview studio --outDir ../dist/harness --host 127.0.0.1 --strictPort",
-    "trial:redesign": "node --import tsx tools/trial-redesign.mjs",
-    "test:browser": "playwright test"
+    "trial:redesign": "tsc -p ../../libs/shared/scene/tsconfig.build.json && node --import tsx tools/trial-redesign.mjs",
+    "test:browser": "tsc -p ../../libs/shared/scene/tsconfig.build.json && playwright test"
   },
   "type": "module",
   "engines": {

@@ -17,11 +17,12 @@ export interface BuiltScene {
   readonly elements: ReadonlyMap<string, DrawnElement>;
 }
 
-/** Makes a display object for each element, in the depth order and rest pose from `drawScene`. */
+/** Makes a display object for each element, in the hierarchy's depth order and the rest pose from `drawScene`. */
 export function buildScene(
   scene: Scene,
   textures: ReadonlyMap<string, Texture>,
   changed: () => void,
+  reelMask?: Texture,
 ): BuiltScene {
   const boxes = restBoxes(scene);
   const elements = new Map<string, DrawnElement>();
@@ -91,11 +92,29 @@ export function buildScene(
           )
         : [];
     if (reels.length > 0) {
-      const { x, y, width, height } = grid.opening;
-      const mask = new Graphics().rect(x, y, width, height).fill("#ffffff");
-      const strips = new Container({ mask });
-      strips.addChild(mask, ...reels.map(({ container }) => container));
-      container.addChild(strips);
+      if (reelMask) {
+        const localMask = relative(node.world, identity);
+        const mask = new Sprite({ texture: reelMask });
+        mask.setFromMatrix(
+          new PixiMatrix(
+            localMask.a,
+            localMask.b,
+            localMask.c,
+            localMask.d,
+            localMask.tx,
+            localMask.ty,
+          ),
+        );
+        const strips = new Container({ mask });
+        strips.addChild(...reels.map(({ container }) => container));
+        container.addChild(mask, strips);
+      } else {
+        const { x, y, width, height } = grid.opening;
+        const mask = new Graphics().rect(x, y, width, height).fill("#ffffff");
+        const strips = new Container({ mask });
+        strips.addChild(mask, ...reels.map(({ container }) => container));
+        container.addChild(strips);
+      }
     }
     elements.set(
       id,

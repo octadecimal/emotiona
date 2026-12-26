@@ -55,8 +55,9 @@ The app and its libraries are one TypeScript program. Its commands run in
 ## Deployment
 
 - Merge approval also authorizes the automatic deployment to www.scenaria.app. A push to
-  `main` deploys only if it changes a file in `apps/scenaria` or `libs/scenaria` that is
-  not a document. The [release guide](hosted/release/README.md) explains it.
+  `main` deploys only if it changes a file in `apps/scenaria`, `libs/scenaria` or
+  `libs/shared/scene` that is not a document. The [release guide](hosted/release/README.md)
+  explains it.
 - The server refuses a release that changes the database's migrations. Such a change needs
   a [maintenance window](hosted/release/README.md#changing-the-database-contract) with the owner.
 - The worker runs from its own copy, which no deployment replaces.

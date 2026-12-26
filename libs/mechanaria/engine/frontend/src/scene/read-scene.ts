@@ -1,6 +1,7 @@
 import {
   BuiltScene,
   drawScene,
+  type Clip,
   type Element,
   type Matrix,
   type Placement,
@@ -58,6 +59,8 @@ export interface Scene {
   readonly elementSprites: ReadonlyMap<string, Sprite>;
   /** Rest reel cell sprites from `drawScene`, in row-major order. */
   readonly reelSprites: readonly Sprite[];
+  /** Reel mask clip from `drawScene` when the grid carries a `maskId`. */
+  readonly reelClip?: Clip;
 }
 
 /** Reads a scene document through `@slotbench/scene`. Throws when it cannot be drawn. */
@@ -147,6 +150,8 @@ export function readScene(json: unknown): Scene {
     };
   };
 
+  const reelClip = reelSprites[0]?.clip;
+
   return {
     id: document.sceneId,
     revision: document.revisionId,
@@ -158,5 +163,6 @@ export function readScene(json: unknown): Scene {
     sprites: drawn.sprites,
     elementSprites,
     reelSprites,
+    ...(reelClip?.imageId !== undefined && { reelClip }),
   };
 }

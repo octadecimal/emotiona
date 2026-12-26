@@ -1,6 +1,6 @@
 # The Pocket Lines scene
 
-The demo's scene (`pocket-table.json`) and its reference picture (`reference.png`) live in [`libs/shared/scene/fixtures`](../../../shared/scene/fixtures), shared by Scenaria and Mechanaria. Both products draw the scene in CI and compare it with `reference.png` outside the reel area.
+The demo's scene (`pocket-table.json`) and its reference picture (`reference.png`) live in [`libs/shared/scene/fixtures`](../../../../shared/scene/fixtures), shared by Scenaria and Mechanaria. Both products draw the scene in CI and compare it with `reference.png` outside the reel area.
 
 | File                      | Holds                                                                      |
 | ------------------------- | -------------------------------------------------------------------------- |
