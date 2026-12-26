@@ -121,3 +121,30 @@ test('a record in a document compares like one in a JSON file', t => {
   assert.match(readFileSync(old, 'utf8'), /^# .*\n[^]*```json\n/);
   assert.equal(run('compare.mjs', old, record('new', NEW)).status, 0);
 });
+
+test('a reason for one change in a file covers no other change in it', t => {
+  const record = setUp(t);
+  const old = record('old', { ...OLD, 'package.json': '{"scripts":{"build":"one","test":"t"}}' });
+  const path = 'dist/node/apps/scenaria/api/http.js';
+  const changed = (name, line, build) => record(name, { ...NEW, [path]: `${NEW[path]}${line}`, 'package.json': JSON.stringify({ scripts: { build, test: 't' } }) });
+  const known = changed('known', '//\n', 'two');
+  const lines = run('compare.mjs', old, known).stdout.split('\n').slice(0, 2);
+  assert.match(lines[0], /^server: changed: apps\/api\/http\.js \([0-9a-f]{16} to [0-9a-f]{16}\)$/);
+  assert.equal(lines[1], 'manifest: changed: scripts.build ("one" to "two")');
+  const reasons = join(dirname(old), 'reasons.json');
+  writeFileSync(reasons, JSON.stringify(Object.fromEntries(lines.map(line => [line, 'known']))));
+  assert.equal(run('compare.mjs', old, known, reasons).status, 0);
+  assert.equal(run('compare.mjs', old, changed('more', '//\nrun();\n', 'two'), reasons).status, 1);
+  assert.equal(run('compare.mjs', old, changed('other', '//\n', 'three'), reasons).status, 1);
+});
+
+test('the editor can be compared with another build of the old commit', t => {
+  const record = setUp(t);
+  const old = record('old', OLD);
+  const patched = record('patched', { ...OLD, 'dist/harness/assets/renderer-bbbbbbbb.js': 'drawBetter();' });
+  const next = record('new', { ...NEW, 'dist/harness/assets/renderer-cccccccc.js': 'drawBetter();' });
+  const reasons = join(dirname(old), 'reasons.json');
+  writeFileSync(reasons, '{}');
+  assert.equal(run('compare.mjs', old, next, reasons).status, 1);
+  assert.equal(run('compare.mjs', old, next, reasons, patched).status, 0);
+});

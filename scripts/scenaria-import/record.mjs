@@ -124,7 +124,9 @@ for (const [folder, owner] of owners) packages[folder] = `${owner.name} ${hash(o
 const known = ['REVISION', 'PROVENANCE.json', 'MIGRATIONS.sha256', 'package.json'];
 for (const file of known) if (!files.includes(file)) throw new Error(`The release has no ${file}`);
 for (const file of files) if (!known.includes(file) && !/^(dist\/node|dist\/harness|node_modules)\//.test(file)) other[file] = hash(content(file));
-const manifest = Object.fromEntries(Object.entries(JSON.parse(content('package.json'))).map(([key, value]) => [key, JSON.stringify(value)]));
+// Each script counts for itself, so that a reason for one says nothing about another.
+const { scripts = {}, ...fields } = JSON.parse(content('package.json'));
+const manifest = Object.fromEntries([...Object.entries(fields), ...Object.entries(scripts).map(([key, value]) => [`scripts.${key}`, value])].map(([key, value]) => [key, JSON.stringify(value)]));
 
 const record = {
   commit: options.commit, layout, builtWith: { node: process.version, platform: `${process.platform}-${process.arch}` },

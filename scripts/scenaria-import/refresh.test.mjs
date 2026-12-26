@@ -37,7 +37,7 @@ function repositories(t) {
   const make = (name, files) => {
     mkdirSync(join(root, name));
     const repo = at(name);
-    repo.git('init', '--quiet', '--initial-branch=main');
+    repo.git('init', '--quiet', `--initial-branch=${name === 'scenaria' ? 'master' : 'main'}`);
     for (const [key, value] of [['user.name', 'test'], ['user.email', 'test@invalid'], ['core.autocrlf', 'false']]) repo.git('config', key, value);
     repo.commit(files, 'feat: start');
     return repo;
@@ -66,28 +66,37 @@ function repositories(t) {
   move.git('reset', '--quiet', '--hard', 'first');
   move.commit({ 'README.md': 'one\nScenaria\n' }, 'docs(scenaria): name it');
   move.commit({ 'pnpm-lock.yaml': 'lock\npackages\n' }, LOCK);
-  const run = (...args) => {
-    const { status, stdout, stderr } = spawnSync(bash, [join(tools, 'refresh.sh'), ...args], { cwd: move.cwd, encoding: 'utf8' });
+  // Answers for www.scenaria.app. `live.sha` is what it runs, and nothing means that it is down.
+  const live = { sha: '' };
+  mkdirSync(join(root, 'bin'));
+  writeFileSync(join(root, 'bin/curl'), '#!/usr/bin/env bash\n[[ $* == *https://www.scenaria.app/healthz && -n $LIVE ]] || exit 22\nprintf \'{"sha":"%s"}\' "$LIVE"\n', { mode: 0o755 });
+  const shell = (command, args) => {
+    const { status, stdout, stderr } = spawnSync(bash, ['-c', `PATH="$(cd "$BIN" && pwd):$PATH"; ${command}`, 'bash', ...args],
+      { cwd: move.cwd, encoding: 'utf8', env: { ...process.env, BIN: join(root, 'bin'), LIVE: live.sha } });
     return { status, output: stdout + stderr };
   };
+  const run = (...args) => shell('bash "$@"', [join(tools, 'refresh.sh'), ...args]);
   const passes = (...args) => { const result = run(...args); assert.equal(result.status, 0, result.output); return result.output; };
   const stops = (reason, ...args) => { const result = run(...args); assert.notEqual(result.status, 0); assert.match(result.output, reason); return result.output; };
   const subjects = () => move.git('log', '--reverse', '--format=%s', 'origin/main..HEAD').split('\n');
   // The two printed ways on, run as they are printed.
   const printed = (output, option) => {
     const command = output.split('\n').map(line => line.trim()).find(line => line.endsWith(option));
-    const result = spawnSync(bash, ['-c', command], { cwd: move.cwd, encoding: 'utf8' });
-    return { status: result.status, output: result.stdout + result.stderr };
+    return shell(command, []);
   };
-  return { scenaria, slotbench, source, move, passes, stops, subjects, printed, underWay: () => existsSync(join(move.cwd, '.git/scenaria-refresh')) };
+  // The final import, or one of an unfinished state.
+  const final = commit => { live.sha = commit; return [source.cwd, commit]; };
+  const newest = () => final(scenaria.git('rev-parse', 'HEAD'));
+  return { live, final, newest, scenaria, slotbench, source, move, passes, stops, subjects, printed, underWay: () => existsSync(join(move.cwd, '.git/scenaria-refresh')) };
 }
 const SUBJECTS = ['feat(scenaria): move Scenaria into the workspace', 'docs(scenaria): name it', LOCK];
 
 test('it takes the newest commit of both repositories without a fetch by hand', t => {
-  const { scenaria, slotbench, source, move, passes, subjects, underWay } = repositories(t);
+  const { final, scenaria, slotbench, move, passes, subjects, underWay } = repositories(t);
   const newest = scenaria.commit({ 'apps/api/http.ts': 'export const a = 2;\n' }, 'feat: two');
   const main = slotbench.commit({ 'other.txt': 'new\n' }, 'feat: other');
-  passes(source.cwd, 'origin/main');
+  const output = passes(...final(newest));
+  assert.match(output, new RegExp(`SOURCE: ${newest}\\s+MOVE: ${move.git('rev-parse', 'HEAD')}`));
   assert.equal(move.git('merge-base', 'HEAD', main), main);
   assert.match(move.git('log', '--format=%b', '--grep=^Files from'), new RegExp(newest));
   assert.deepEqual(subjects(), SUBJECTS);
@@ -97,47 +106,47 @@ test('it takes the newest commit of both repositories without a fetch by hand', 
 });
 
 test('a change to a file that is merged by hand is carried over in a commit of its own', t => {
-  const { scenaria, source, move, passes, stops, subjects } = repositories(t);
+  const { newest, scenaria, move, passes, stops, subjects } = repositories(t);
   scenaria.commit({ '.github/workflows/plans.yml': 'timeout: 40\n' }, 'ci: more time');
   const before = move.git('rev-parse', 'HEAD');
-  stops(/merged by hand and changed[^]*plans\.yml/, source.cwd, 'origin/main');
+  stops(/merged by hand and changed[^]*plans\.yml/, ...newest());
   assert.equal(move.git('rev-parse', 'HEAD'), before);
   writeFileSync(join(move.cwd, 'ci.yml'), 'timeout: 40\n');
-  stops(/Commit your changes first/, source.cwd, 'origin/main', '--confirm', '.github/workflows/plans.yml');
+  stops(/Commit your changes first/, ...newest(), '--confirm', '.github/workflows/plans.yml');
   // On top of the lockfile's commit, where a person would put it.
   move.commit({}, 'ci(scenaria): more time');
-  stops(/merged by hand and changed/, source.cwd, 'origin/main');
-  passes(source.cwd, 'origin/main', '--confirm', '.github/workflows/plans.yml');
+  stops(/merged by hand and changed/, ...newest());
+  passes(...newest(), '--confirm', '.github/workflows/plans.yml');
   assert.deepEqual(subjects(), [...SUBJECTS.slice(0, 2), 'ci(scenaria): more time', LOCK]);
   assert.equal(move.read('ci.yml'), 'timeout: 40\n');
   // The next refresh starts from the new commit, so it asks for nothing.
-  passes(source.cwd, 'origin/main');
+  passes(...newest());
 });
 
 test('a change that slipped into the commit of the lockfile stops it with the reason', t => {
-  const { source, move, stops, underWay } = repositories(t);
+  const { newest, move, stops, underWay } = repositories(t);
   writeFileSync(join(move.cwd, 'ci.yml'), 'timeout: 40\n');
   move.git('commit', '--quiet', '--all', '--amend', '--no-edit');
-  stops(/also changes other files[^]*ci\.yml/, source.cwd, 'origin/main');
+  stops(/also changes other files[^]*ci\.yml/, ...newest());
   move.git('reset', '--quiet', '--hard', 'HEAD~');
   move.commit({ 'pnpm-lock.yaml': 'mine\n' }, 'build: mine');
-  stops(/changes pnpm-lock\.yaml\. Leave it out/, source.cwd, 'origin/main');
+  stops(/changes pnpm-lock\.yaml\. Leave it out/, ...newest());
   assert.equal(underWay(), false);
 });
 
 test('after a conflict, the printed commands go on or go back', t => {
-  const { slotbench, source, move, passes, stops, subjects, printed, underWay } = repositories(t);
+  const { newest, slotbench, move, passes, stops, subjects, printed, underWay } = repositories(t);
   slotbench.commit({ 'README.md': 'two\n' }, 'docs: two');
   const before = move.git('rev-parse', 'HEAD');
-  let output = stops(/stopped halfway/, source.cwd, 'origin/main');
-  stops(/A refresh is under way/, source.cwd, 'origin/main');
+  let output = stops(/stopped halfway/, ...newest());
+  stops(/A refresh is under way/, ...newest());
   assert.match(printed(output, '--continue').output, /still have conflicts[^]*README\.md/);
   assert.equal(printed(output, '--abort').status, 0);
   assert.equal(move.git('rev-parse', 'HEAD'), before);
   assert.equal(move.git('status', '--porcelain'), '');
   assert.equal(underWay(), false);
 
-  output = stops(/stopped halfway/, source.cwd, 'origin/main');
+  output = stops(/stopped halfway/, ...newest());
   writeFileSync(join(move.cwd, 'README.md'), 'two\nScenaria\n');
   move.git('add', 'README.md');
   const resumed = printed(output, '--continue');
@@ -146,14 +155,14 @@ test('after a conflict, the printed commands go on or go back', t => {
   assert.deepEqual(subjects(), SUBJECTS);
   assert.equal(move.git('rev-parse', 'move-before'), before);
   assert.equal(underWay(), false);
-  passes(source.cwd, 'origin/main');
+  passes(...newest());
 });
 
 test('when the lockfile step fails, a fix in a commit of its own and one command go on', t => {
-  const { slotbench, source, move, stops, subjects, printed } = repositories(t);
+  const { newest, slotbench, move, stops, subjects, printed } = repositories(t);
   slotbench.commit({ 'pnpm-workspace.yaml': 'packages\nbroken\n' }, 'build: break');
   const before = move.git('rev-parse', 'HEAD');
-  const output = stops(/stand-in: broken workspace[^]*stopped halfway/, source.cwd, 'origin/main');
+  const output = stops(/stand-in: broken workspace[^]*stopped halfway/, ...newest());
   // Trying again without a fix changes nothing and names the ways on again.
   assert.match(printed(output, '--continue').output, /stand-in: broken workspace[^]*--abort/);
   move.commit({ 'pnpm-workspace.yaml': 'packages\nfixed\n' }, 'build(scenaria): fix the workspace');
@@ -161,4 +170,107 @@ test('when the lockfile step fails, a fix in a commit of its own and one command
   assert.equal(resumed.status, 0, resumed.output);
   assert.deepEqual(subjects(), [...SUBJECTS.slice(0, 2), 'build(scenaria): fix the workspace', LOCK]);
   assert.equal(move.git('rev-parse', 'move-before'), before);
+});
+
+// Three hand edits, of which the first one conflicts.
+function conflicting(t) {
+  const all = repositories(t);
+  const { slotbench, move } = all;
+  move.commit({ 'second.txt': '2\n' }, 'ci(scenaria): second (with [signs] and a $)');
+  move.commit({ 'third.txt': '3\n' }, 'ci(scenaria): third');
+  slotbench.commit({ 'README.md': 'two\n' }, 'docs: two');
+  return { ...all, resolve: () => { writeFileSync(join(move.cwd, 'README.md'), 'two\nScenaria\n'); move.git('add', 'README.md'); } };
+}
+const ALL = [...SUBJECTS.slice(0, 2), 'ci(scenaria): second (with [signs] and a $)', 'ci(scenaria): third', LOCK];
+
+test('however a conflict is committed, no later hand edit is lost', t => {
+  for (const commit of [
+    move => move.git('commit', '--quiet', '--no-edit'),
+    move => move.git('-c', 'core.editor=true', 'cherry-pick', '--continue'),
+    () => {},
+  ]) {
+    const { newest, move, stops, subjects, printed, resolve } = conflicting(t);
+    const output = stops(/stopped halfway/, ...newest());
+    resolve();
+    commit(move);
+    const resumed = printed(output, '--continue');
+    assert.equal(resumed.status, 0, resumed.output);
+    assert.deepEqual(subjects(), ALL);
+    assert.equal(move.read('third.txt'), '3\n');
+  }
+});
+
+test('a resolution under another name does not pass as the hand edit', t => {
+  const { newest, move, stops, subjects, printed, resolve } = conflicting(t);
+  const output = stops(/stopped halfway/, ...newest());
+  resolve();
+  move.git('commit', '--quiet', '-m', 'docs: something else');
+  // The edit is tried again, and stops again, until a commit has its name.
+  assert.match(printed(output, '--continue').output, /could not apply [^]*name it[^]*stopped halfway/);
+  move.git('checkout', '--ours', 'README.md');
+  move.git('add', 'README.md');
+  move.git('commit', '--quiet', '--allow-empty', '--no-edit');
+  const resumed = printed(output, '--continue');
+  assert.equal(resumed.status, 0, resumed.output);
+  assert.deepEqual(subjects(), ['feat(scenaria): move Scenaria into the workspace', 'docs: something else', ...ALL.slice(1)]);
+  assert.equal(move.read('README.md'), 'two\nScenaria\n');
+  assert.equal(move.read('third.txt'), '3\n');
+});
+
+test('a resolution that leaves nothing has to be said', t => {
+  const { newest, move, stops, subjects, printed } = conflicting(t);
+  const output = stops(/stopped halfway/, ...newest());
+  move.git('checkout', '--ours', 'README.md');
+  move.git('add', 'README.md');
+  assert.match(printed(output, '--continue').output, /Nothing is left of "docs\(scenaria\): name it"/);
+  move.git('commit', '--quiet', '--allow-empty', '--no-edit');
+  const resumed = printed(output, '--continue');
+  assert.equal(resumed.status, 0, resumed.output);
+  assert.deepEqual(subjects(), ALL);
+});
+
+test('an abort saves what was added after the stop', t => {
+  const { newest, move, stops, printed, resolve } = conflicting(t);
+  const before = move.git('rev-parse', 'HEAD');
+  const output = stops(/stopped halfway/, ...newest());
+  resolve();
+  move.git('commit', '--quiet', '--no-edit');
+  move.commit({ 'fix.txt': 'committed\n' }, 'fix: committed');
+  writeFileSync(join(move.cwd, 'ci.yml'), 'changed\n');
+  writeFileSync(join(move.cwd, 'new.txt'), 'untracked\n');
+  const aborted = printed(output, '--abort');
+  assert.equal(aborted.status, 0, aborted.output);
+  const [, saved] = /is on (move-aborted-[\d-]+)\./.exec(aborted.output);
+  assert.equal(move.git('rev-parse', 'HEAD'), before);
+  for (const [path, content] of [['fix.txt', 'committed'], ['ci.yml', 'changed'], ['new.txt', 'untracked'], ['README.md', 'two\nScenaria']]) {
+    assert.equal(move.git('show', `${saved}:${path}`), content, path);
+  }
+  assert.equal(move.git('log', '-1', '--format=%s', `${saved}~`), 'fix: committed');
+});
+
+test('a reference that leads nowhere stops it before the lockfile, and a fix goes on', t => {
+  const { newest, scenaria, move, stops, subjects, printed } = repositories(t);
+  scenaria.commit({ 'apps/api/http.ts': "import './gone.ts';\n" }, 'feat: broken');
+  const output = stops(/1 broken[^]*stopped halfway/, ...newest());
+  assert.ok(!subjects().includes(LOCK));
+  move.commit({ 'apps/scenaria/api/gone.ts': 'export {};\n' }, 'fix(scenaria): add it');
+  const resumed = printed(output, '--continue');
+  assert.equal(resumed.status, 0, resumed.output);
+  assert.deepEqual(subjects(), [...SUBJECTS.slice(0, 2), 'fix(scenaria): add it', LOCK]);
+});
+
+test('the final import takes only the newest commit, in full, while the old site runs it', t => {
+  const { live, final, scenaria, source, move, passes, stops } = repositories(t);
+  const older = scenaria.git('rev-parse', 'HEAD');
+  const newest = scenaria.commit({ 'apps/api/http.ts': 'export const a = 2;\n' }, 'feat: two');
+  const before = move.git('rev-parse', 'HEAD');
+  for (const name of ['master', 'origin/master', 'HEAD', newest.slice(0, 12)]) stops(/Name the commit in full/, source.cwd, name);
+  stops(/The newest master is/, ...final(older));
+  live.sha = older;
+  stops(/runs \{"sha":"[0-9a-f]+"\}, not/, source.cwd, newest);
+  live.sha = '';
+  stops(/Cannot read what/, source.cwd, newest);
+  assert.equal(move.git('rev-parse', 'HEAD'), before);
+  passes(source.cwd, older, '--trial');
+  passes(...final(newest));
 });

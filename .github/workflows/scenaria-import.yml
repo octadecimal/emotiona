@@ -15,8 +15,8 @@ concurrency:
 env:
   # The commit of octadecimal/scenaria to record.
   SOURCE: 1e6eae2146c33084ccd9e716ae7dea369916e6c2
-  # The branch of the move, which holds the import of that commit.
-  MOVE: scenaria-move-2
+  # The commit of the move, which holds the import of that commit. Every job checks out this one.
+  MOVE: 9c31304b60dad29aeaf5570f72f89e49b2a4d19f
   # The one package of the release whose version changes. Mechanaria uses the same pixi.js, and
   # pnpm keeps one set of dependencies for each version of a package.
   EARCUT: 3.3.0
@@ -33,6 +33,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Both commits are pinned in full, and the move is the head of its branch
+        run: |
+          [[ $SOURCE =~ ^[0-9a-f]{40}$ && $MOVE =~ ^[0-9a-f]{40}$ ]]
+          [[ $(git ls-remote origin refs/heads/scenaria-move-2) == "$MOVE"$'\trefs/heads/scenaria-move-2' ]]
+          printf 'Scenaria `%s`, move `%s`\n' "$SOURCE" "$MOVE" >> "$GITHUB_STEP_SUMMARY"
       - run: shellcheck scripts/scenaria-import/*.sh
       - run: node --test scripts/scenaria-import/*.test.mjs
 
@@ -181,7 +186,7 @@ jobs:
         run: |
           node tool/scripts/scenaria-import/record.mjs --root move --release "$RUNNER_TEMP/release" \
             --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
-            --commit "$SOURCE" --out "$RUNNER_TEMP/record.json"
+            --commit "$MOVE" --out "$RUNNER_TEMP/record.json"
           mv move/apps/scenaria/dist/harness "$RUNNER_TEMP/editor"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -193,7 +198,7 @@ jobs:
           if-no-files-found: error
 
   compare:
-    needs: [old, new]
+    needs: [tools, old, new]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -216,24 +221,18 @@ jobs:
           cat "$RUNNER_TEMP/broken.txt"
           [[ $status == 1 ]]
           grep -c '^unit: missing: ' "$RUNNER_TEMP/broken.txt" | grep -qx 1
-          grep -qx 'server: changed: apps/api/http.js' "$RUNNER_TEMP/broken.txt"
+          grep -q '^server: changed: apps/api/http.js (' "$RUNNER_TEMP/broken.txt"
           grep -q '^migrations: changed: ' "$RUNNER_TEMP/broken.txt"
           grep -q '^3 unexplained, ' "$RUNNER_TEMP/broken.txt"
-      - name: With that package version, the old editor is the same as the new one
-        run: |
-          node -e '
-            const [a, b] = process.argv.slice(1).map(file => JSON.parse(fs.readFileSync(file)).editor);
-            assert.ok(Object.keys(a).length > 50);
-            assert.deepEqual(a, b);
-          ' "$RUNNER_TEMP/records/old-a/earcut.json" "$RUNNER_TEMP/records/new/record.json"
+      # The editor is compared with the old commit built with earcut's new version, which explains it.
       - name: The move differs only where a reason is written down
-        run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" scripts/scenaria-import/explained.json
+        run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" scripts/scenaria-import/explained.json "$RUNNER_TEMP/records/old-a/earcut.json"
 
   # The switch and each way back, with both archives on one disposable server.
   rehearse:
-    needs: [old, new]
+    needs: [tools, old, new]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -258,5 +257,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/records
       - run: |
+          cp tool/trial/* move/apps/scenaria/hosted/release/
           bash tool/scripts/scenaria-import/rehearse-switch.sh \
             scenaria "$RUNNER_TEMP/records/old-a/scenaria-dev.zip" move "$RUNNER_TEMP/records/new/scenaria-dev.zip"

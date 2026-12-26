@@ -25,17 +25,17 @@ It stops when:
 In the move's worktree, with everything committed:
 
 ```sh
-bash <this folder>/refresh.sh <Scenaria clone> <commit>
+bash <this folder>/refresh.sh <Scenaria clone> <full commit id>
 ```
 
-[`refresh.sh`](refresh.sh) fetches both repositories, imports the commit on the newest `main`, puts the hand edits on top of it, and makes the lockfile again as the last commit. The hand edits are ordinary commits, and a new one may lie on top of the lockfile's.
+[`refresh.sh`](refresh.sh) fetches both repositories, imports the commit on the newest `main`, puts the hand edits on top of it, and makes the lockfile again as the last commit. The commit has to be the newest `master` and the one that www.scenaria.app runs. `--trial` after it takes any other. The hand edits are ordinary commits, each with a subject of its own, and a new one may lie on top of the lockfile's.
 
 - **A file that is merged by hand changed:** it stops before it changes anything. Carry the change over in a commit of its own, then run it again with `--confirm <file>`.
-- **A conflict in a hand edit, or a failure while it makes the lockfile:** it prints two commands. `refresh.sh --continue` goes on after you fixed the cause. `refresh.sh --abort` puts the branch back as it was.
+- **A conflict in a hand edit, a reference that leads nowhere, or a failure while it makes the lockfile:** it prints two commands. `refresh.sh --continue` goes on after you fixed the cause, and refuses while a hand edit is missing. `refresh.sh --abort` puts the branch back as it was, and keeps what was there on a branch `<branch>-aborted-<time>`.
 
 [`lockfile.sh`](lockfile.sh) also checks that no other product's entry in the lockfile changed. The old branch stays as `<branch>-before`.
 
-Then set `SOURCE` in [the workflow](../../.github/workflows/scenaria-import.yml) to the commit, push the move, and push this branch after it.
+Push the move. Then pin both commits in [the workflow](../../.github/workflows/scenaria-import.yml), as `refresh.sh` prints them, and push this branch. The workflow fails unless the pinned move is the head of its branch.
 
 ## Carry over a branch
 
@@ -66,9 +66,9 @@ It checks that the carried branch changes the same paths with the same modes and
 
 [`compare.mjs`](compare.mjs) lists each difference between two records and fails on any, unless a file of reasons explains it. Nothing explains a changed fingerprint. A record whose name ends in `.md` is a document that holds the same JSON.
 
-[The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds and packages the branch of the move with its own scripts, and compares. Each difference needs its reason in [`explained.json`](explained.json). It also checks that the move's first commit is exactly what the script makes.
+[The workflow](../../.github/workflows/scenaria-import.yml) shows each command. On every push to this branch it builds the old commit twice, builds and packages the branch of the move with its own scripts, and compares. Each difference needs its reason in [`explained.json`](explained.json), which names the contents on both sides. The editor is compared with the old commit built with the one package version that changes. It also checks that the move's first commit is exactly what the script makes.
 
-Its last job, [`rehearse-switch.sh`](rehearse-switch.sh), installs the old release on a disposable server, runs the commands of the owner's runbook, and goes through the switch and each way back. On the way, a release does not start, another crashes until systemd gives up, and the undo starts while a deploy is finishing.
+Its last job, [`rehearse-switch.sh`](rehearse-switch.sh), installs the old release on a disposable server and runs the commands of the owner's runbook. It goes through the switch, each step twice, an undo at each stage, and every way in which a step has to stop. A browser session from before the switch has to survive all of it.
 
 ## List unmerged work
 
