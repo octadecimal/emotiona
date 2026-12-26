@@ -1,13 +1,28 @@
+# Times of Scenaria's old checks
+
+Written by a script on the branch `scenaria-import`. Do not edit it.
+
+```json
 {
  "until": "2026-12-26T05:31:00Z",
  "unit": "seconds",
  "pullRequest": {
   "median": {
-   "elapsed": 811,
-   "unitTests": 97,
-   "browserTests": 592
+   "elapsed": 839,
+   "unitTests": 101,
+   "browserTests": 598
   },
   "runs": [
+   {
+    "run": 51902823433,
+    "commit": "eab5a1f670c8cc7745a97ca252c0da67b2dcee8d",
+    "elapsed": 995,
+    "jobs": {
+     "check": 993
+    },
+    "unitTests": 121,
+    "browserTests": 765
+   },
    {
     "run": 51901601721,
     "commit": "41619d17502b296bc0b87254657ee7f2baafd10d",
@@ -97,26 +112,28 @@
     },
     "unitTests": 102,
     "browserTests": 603
-   },
-   {
-    "run": 51891506561,
-    "commit": "6196d1d3d6c10e37a84914489449c1babc7b88d2",
-    "elapsed": 733,
-    "jobs": {
-     "check": 730
-    },
-    "unitTests": 88,
-    "browserTests": 540
    }
   ]
  },
  "master": {
   "median": {
-   "elapsed": 822,
+   "elapsed": 834,
    "unitTests": 110,
-   "browserTests": 563
+   "browserTests": 565
   },
   "runs": [
+   {
+    "run": 51902796556,
+    "commit": "9df50801f5e3b1ee4a5a5999e4648e21c40fa292",
+    "elapsed": 895,
+    "jobs": {
+     "check": 855,
+     "recovery / rehearse": 57,
+     "deploy_dev": 33
+    },
+    "unitTests": 107,
+    "browserTests": 642
+   },
    {
     "run": 51901929481,
     "commit": "b6e38ffbcfa36319ff6627273a478d7eaf7724dd",
@@ -224,18 +241,6 @@
     },
     "unitTests": 109,
     "browserTests": 548
-   },
-   {
-    "run": 51854316435,
-    "commit": "973a2dd00b3191dc35ab545a43e133efbbd1daf3",
-    "elapsed": 691,
-    "jobs": {
-     "check": 653,
-     "recovery / rehearse": 59,
-     "deploy_dev": 32
-    },
-    "unitTests": 100,
-    "browserTests": 448
    }
   ]
  },
@@ -414,3 +419,4 @@
   ]
  }
 }
+```
