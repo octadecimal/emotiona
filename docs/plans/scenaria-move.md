@@ -1,6 +1,6 @@
 # Scenaria's move
 
-**Status:** active
+**Status:** complete
 
 Proposed on Dec 25, 2026. Merging this plan authorizes its six slices, with the merge policies below. No slice changes a server, a repository setting or an identity. Those steps are in the [owner checklist](#owner-checklist).
 
@@ -186,105 +186,87 @@ Only the owner takes these steps.
 
 ## Slices
 
-Slice 1 starts now. Slice 2 is built right after it, ahead of the freeze. Slices 3 and 4 can run together once Slice 2 merges, and Slice 5 follows them. Slice 6 follows Slice 2 and the slices it names in other plans. The first milestone is complete when Slice 2 has merged and deployed.
+All six slices are merged. Each entry below says what was built and which rules later work relies on.
 
 ### Slice 1: Import script and baseline
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #653
 - **Merge:** on green
 - **Touches:** `docs/plans/evidence/scenaria-move/**`
 
-**Outcome** The import can be repeated on any commit, and there is a record to compare the move with.
+An import script, a comparison of two builds, and a record of Scenaria at commit `2d578952`: test names, compiled files, packages, database fingerprint and CI times. The [evidence](evidence/scenaria-move/README.md) has the results. The tools are on the branch `scenaria-import`, which never merges.
 
-The slice covers:
+Rules:
 
-- The script on its own branch, tried on current `master` and on each open branch.
-- The comparison from [Proof that nothing changed](#proof-that-nothing-changed), and a record of the old side: test names, compiled files, packages, database fingerprint and CI times.
-- The [inventory](#branches-in-flight) of unmerged work on both machines. The committed file names branches and counts only.
-- A trial of the flat production install with pnpm on Linux. A trial archive built with it must pass the receiver's own `unpack`, which refuses links and requires both native packages at the top level. If it cannot, stop and revise this plan.
-
-**Verify** Two runs on one commit give the same tree. The comparison passes on two builds of the same old commit and fails on a changed file, a missing test and a changed migration.
+- Package the release with `pnpm deploy --prod --node-linker hoisted --ignore-scripts --frozen-lockfile`. It makes the flat `node_modules` that the receiver accepts.
+- `tsx` stays excluded as a peer of the other products' Vite versions in `pnpm-workspace.yaml`, or their lockfile entries change.
 
 ### Slice 2: Move Scenaria
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #658
 - **Merge:** after testing
 - **Depends on:** Slice 1, mechanaria-engine/2
 - **Risk:** security, data, shared protocol
 - **Touches:** `apps/scenaria/**`, `libs/scenaria/**`, `docs/scenaria/**`, `docs/plans/**`, `docs/plans.md`, `.github/workflows/ci.yml`, `scripts/ci/**`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.gitignore`, `README.md`, `AGENTS.md`
 
-**Outcome** Scenaria is built, checked and deployed from this repository and behaves as before.
+Scenaria lives in `apps/scenaria` and `libs/scenaria` as two Nx projects, with its guides in `docs/scenaria` and its plans in `docs/plans`. CI checks, packages and deploys it from here. The [switch](#the-switch) is done, and the first deploy from this repository succeeded.
 
-Building starts at once. The pull request merges only inside the [freeze](#the-freeze), after concept-layers Slice 5 and checklist B (Decision 1). Any other pending change to `scripts/ci` merges first.
+Rules:
 
-The slice covers:
-
-- The import of the final commit, and the hand edits: projects, package files, workspace entries, scripts, ignored files and the index rows. The merged commit names the source commit in full (Decision 2).
-- The [release archive](#the-release-archive), the receiver's new repository name, and the runbooks.
-- The [CI jobs](#ci) and the deploy job. `release-workflow.test.ts` checks the new guard: this repository, `main`, `check`, both Scenaria jobs and the switch. Routing tests show that a CI edit and a new Mechanaria library build no Scenaria release on `main`, and that a Scenaria change does.
-- `AGENTS.md` and `CLAUDE.md` for `apps/scenaria` and `libs/scenaria`, with rows in the repository map. They say that merge approval also authorizes the automatic deploy. Rules the root file already has are removed.
-- `tools/check-mockups.mjs` limited to Scenaria's documents.
-
-**Verify** All seven comparisons pass on the final commit. Before the freeze, the owner opens a local preview with sample data, signs in, opens a project, edits and undoes, reloads, and plays a tour. After the merge, www.scenaria.app reports the merged commit, and the owner signs in and opens an existing project.
+- A push to `main` deploys Scenaria only if it changes a file in `apps/scenaria`, `libs/scenaria` or, since Slice 6, `libs/shared/scene` that is not a document, or if CI cannot tell what it changed.
+- A library of Scenaria never imports the app.
+- `apps/scenaria/package.json` and `libs/scenaria/package.json` name the same versions.
 
 ### Slice 3: Carry over the work and close the old repository
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #683
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `docs/scenaria/**`, `docs/plans/evidence/scenaria-move/**`, `apps/scenaria/**/*.md`, `README.md`
 
-**Outcome** All Scenaria work happens here, and the old repository says so.
-
-It starts when the first deploy from here has succeeded. The slice covers:
-
-- Each branch on the freeze's list, carried over by the [steps above](#branches-in-flight) or still named as waiting. Each keeps its own pull request and merge policy. This slice records where each went.
-- The inventory, with every entry settled.
-- A last pull request in the old repository: a notice at the top of its README that links here, and its workflows removed.
-- Links here that still point to the old repository, except history.
-- Local work on Scenaria moves to the shared clone (Decision 3). The old clone and its worktrees are removed once the inventory shows nothing left in them.
-
-**Verify** No pull request is open in the old repository, unless the list names it as waiting. A Scenaria slice merges here and deploys. A documentation change here runs no Scenaria job.
+Every branch that was open has a recorded place in the [inventory](evidence/scenaria-move/inventory.md), and the [evidence](evidence/scenaria-move/README.md#how-the-move-went) says how the move went. The old repository says that Scenaria moved, has no workflows and is archived.
 
 ### Slice 4: Faster Scenaria checks
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #684
 - **Merge:** on green
 - **Depends on:** Slice 2
 - **Touches:** `.github/workflows/ci.yml`, `scripts/ci/**`, `apps/scenaria/playwright.config.ts`, `apps/scenaria/project.json`, `apps/scenaria/tests/release-workflow.test.ts`
 
-**Outcome** Scenaria's checks meet the 8-minute target.
+Scenaria is built once for each CI run. Eight browser parts, packaging and the recovery rehearsal use that build, while lint, types and unit tests run beside it. In 16 successful runs on Dec 26, 2026, Scenaria's last job finished after a median of 7 minutes 54 seconds, between 6:22 and 9:40. Before, its browser tests alone took 8 to 10 minutes.
 
-The `scenaria` job builds once and shares the build. The browser tests run on it in three parts, and packaging uses the same build, so what ships is still what was tested. `check` fails if a part is missing or a test ran in none of them.
+Rules:
 
-**Verify** The parts together run exactly the tests that ran before. Five runs meet the target. `check` fails for a failed part, a missing part, and a test that ran in no part or in two. Each of these blocks the deploy.
+- `check` fails if a part fails or is missing, or if a browser test ran in no part, in two, or passed only on a retry.
+- The parts are balanced by measured times. A new test is placed by itself.
 
 ### Slice 5: Strict lint for Scenaria
 
-- **Status:** authorized on Dec 25, 2026
+- **Status:** merged in #686
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4
 - **Touches:** `apps/scenaria/**`, `libs/scenaria/**`, `pnpm-lock.yaml`
 
-**Outcome** Scenaria meets the workspace's rules (monorepo Decision 8): ESLint with type information replaces Oxlint, without `any`, double assertions or suppression comments. The product boundary rule applies too.
-
-Scenaria already compiles with the three strict settings. About 70 lines mention `any` or a double assertion. The slice changes no behavior and merges between two concept-layers slices, because it edits files they also edit.
-
-**Verify** Lint rejects a deliberate `any` and an unsafe assertion. The same tests pass.
+Scenaria is checked by the workspace's ESLint rules with type information and by the product boundary rule, instead of by Oxlint. There is no `any`, double assertion or suppression comment, and nothing behaves differently.
 
 ### Slice 6: One scene format and one drawing at rest
 
-- **Status:** authorized on Dec 25, 2026
-- **Merge:** after testing
+- **Status:** merged in #697
+- **Merge:** on green
 - **Depends on:** Slice 2, mechanaria-engine/8, concept-layers/2, concept-layers/2a
 - **Risk:** shared protocol
 - **Touches:** `libs/shared/scene/**`, `libs/scenaria/contracts/**`, `libs/scenaria/scene/**`, `libs/scenaria/renderer/**`, `libs/mechanaria/engine/frontend/**`, `libs/mechanaria/games/pocket-lines/**`, `apps/scenaria/**`, `libs/scenaria/package.json`, `.github/workflows/ci.yml`, `scripts/ci/**`, `pnpm-lock.yaml`
 
-**Outcome** Scenaria and Mechanaria read and draw the same scene with the same code, as [designed](#the-shared-scene). Nobody sees a difference in either.
+`libs/shared/scene` (`@slotbench/scene`) holds the scene format, its geometry, the drawing at rest and the provisional symbols, as [designed](#the-shared-scene). Scenaria and Mechanaria both use it, and Mechanaria's own reader is gone. Scenaria's scenes read and draw exactly as before, and the database fingerprint is unchanged.
 
-It waits for concept-layers Slices 2 and 2a, which both change the scene format and its drawing. Those references resolve once Slice 2 here brings that plan in.
+Rules:
 
-**Verify** Every scene in Scenaria's fixtures still parses, and the database fingerprint is unchanged. Both products match the reference picture outside the reel area. Changing one placement in the shared code fails both products' tests. A change to the library runs Scenaria's and Mechanaria's checks and not Emotiona's. The Scenaria archive holds the library as compiled files, starts and serves a scene. The owner opens a scene in Scenaria and the demo in Mechanaria, and both look as before.
+- The scene format changes only in `libs/shared/scene`. Scenaria's contracts and scene library export it again, so Scenaria's code imports it from there.
+- `ApprovedBreakdown`, the editing commands, the renderer and the compositor stay in Scenaria.
+- Mechanaria checks a scene against the full format. It refuses a file that lacks a field, even one that Mechanaria does not use.
+- Mechanaria clips the reels with the scene's own mask, and with the opening's rectangle only if there is none.
+- `pocket-table.json` and `reference.png` in `libs/shared/scene/fixtures` guard both products. The [library's README](../../libs/shared/scene/README.md) says how to make the picture again.
+- Node reads the compiled library. Nx builds it first. Without Nx, run `npm run build:scene` in `apps/scenaria`, or `npm run build` if the command also needs the server or the editor.
 
 ## Considered and set aside
 

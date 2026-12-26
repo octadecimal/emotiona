@@ -2,6 +2,7 @@
    comes from another product. */
 [data-theme="mechanaria"] {
   --color-scenaria: #ff8a2b;
+  --color-scenaria-label: #ffb37a;
   --color-scenaria-soft: #37241a;
   --color-emotiona: #68e5ca;
   --color-emotiona-soft: #1c3537;
