@@ -54,6 +54,14 @@
       "type": "data",
       "start": {}
     },
+    "spin.recorded": {
+      "type": "data",
+      "start": {}
+    },
+    "spin.paid": {
+      "type": "data",
+      "start": {}
+    },
     "spin.closed": {
       "type": "data",
       "start": {}
@@ -118,188 +126,275 @@
           "into": "spin.opened"
         },
         {
-          "block": "call",
-          "target": "wallet",
-          "trigger": "debit",
-          "with": {
-            "id": {
-              "from": "spin.opened.debit"
-            },
-            "session": {
-              "from": "event.session"
-            },
-            "amount": {
-              "from": "event.bet"
-            }
-          },
-          "into": "spin.debited"
-        },
-        {
           "block": "if",
           "condition": {
             "left": {
-              "from": "spin.debited.outcome"
+              "from": "spin.opened.outcome"
             },
             "is": "equal",
             "right": {
-              "value": "refused"
+              "value": "busy"
             }
           },
           "then": [
             {
               "block": "call",
-              "target": "roundStore",
-              "trigger": "close",
+              "target": "http",
+              "trigger": "answer",
               "with": {
-                "round": {
-                  "from": "spin.opened.round"
+                "call": {
+                  "from": "event.call"
                 },
-                "as": {
-                  "value": "refused"
+                "body": {
+                  "value": {
+                    "error": "round-open",
+                    "message": "Another round of the session is not closed."
+                  }
                 }
-              },
-              "into": "spin.closed"
+              }
             }
           ],
           "else": [
             {
-              "block": "call",
-              "target": "roundStore",
-              "trigger": "record",
-              "with": {
-                "round": {
-                  "from": "spin.opened.round"
-                },
-                "step": {
-                  "value": "debited"
-                }
-              }
-            },
-            {
-              "block": "call",
-              "target": "picker",
-              "trigger": "pick",
-              "into": "spin.picked"
-            },
-            {
               "block": "if",
               "condition": {
                 "left": {
-                  "from": "spin.picked.outcome"
+                  "from": "spin.opened.outcome"
                 },
                 "is": "equal",
                 "right": {
-                  "value": "failed"
+                  "value": "repeated"
                 }
               },
               "then": [
                 {
                   "block": "call",
-                  "target": "wallet",
-                  "trigger": "rollBack",
+                  "target": "http",
+                  "trigger": "answer",
                   "with": {
-                    "id": {
-                      "from": "spin.opened.rollback"
+                    "call": {
+                      "from": "event.call"
                     },
-                    "of": {
-                      "from": "spin.opened.debit"
-                    },
-                    "session": {
-                      "from": "event.session"
+                    "body": {
+                      "from": "spin.opened.answer"
                     }
                   }
-                },
-                {
-                  "block": "call",
-                  "target": "roundStore",
-                  "trigger": "close",
-                  "with": {
-                    "round": {
-                      "from": "spin.opened.round"
-                    },
-                    "as": {
-                      "value": "voided"
-                    }
-                  },
-                  "into": "spin.closed"
                 }
               ],
               "else": [
                 {
                   "block": "call",
-                  "target": "roundStore",
-                  "trigger": "record",
-                  "with": {
-                    "round": {
-                      "from": "spin.opened.round"
-                    },
-                    "step": {
-                      "value": "picked"
-                    },
-                    "data": {
-                      "from": "spin.picked.round"
-                    }
-                  }
-                },
-                {
-                  "block": "call",
                   "target": "wallet",
-                  "trigger": "credit",
+                  "trigger": "debit",
                   "with": {
                     "id": {
-                      "from": "spin.opened.credit"
+                      "from": "spin.opened.debit"
                     },
                     "session": {
                       "from": "event.session"
                     },
                     "amount": {
-                      "from": "spin.picked.win"
-                    }
-                  }
-                },
-                {
-                  "block": "call",
-                  "target": "roundStore",
-                  "trigger": "record",
-                  "with": {
-                    "round": {
-                      "from": "spin.opened.round"
-                    },
-                    "step": {
-                      "value": "credited"
-                    }
-                  }
-                },
-                {
-                  "block": "call",
-                  "target": "roundStore",
-                  "trigger": "close",
-                  "with": {
-                    "round": {
-                      "from": "spin.opened.round"
-                    },
-                    "as": {
-                      "value": "settled"
+                      "from": "event.bet"
                     }
                   },
-                  "into": "spin.closed"
+                  "into": "spin.debited"
+                },
+                {
+                  "block": "if",
+                  "condition": {
+                    "left": {
+                      "from": "spin.debited.outcome"
+                    },
+                    "is": "equal",
+                    "right": {
+                      "value": "refused"
+                    }
+                  },
+                  "then": [
+                    {
+                      "block": "call",
+                      "target": "roundStore",
+                      "trigger": "close",
+                      "with": {
+                        "round": {
+                          "from": "spin.opened.round"
+                        },
+                        "as": {
+                          "value": "refused"
+                        },
+                        "balance": {
+                          "from": "spin.debited.balance"
+                        }
+                      },
+                      "into": "spin.closed"
+                    }
+                  ],
+                  "else": [
+                    {
+                      "block": "call",
+                      "target": "roundStore",
+                      "trigger": "record",
+                      "with": {
+                        "round": {
+                          "from": "spin.opened.round"
+                        },
+                        "step": {
+                          "value": "debited"
+                        }
+                      }
+                    },
+                    {
+                      "block": "call",
+                      "target": "picker",
+                      "trigger": "pick",
+                      "into": "spin.picked"
+                    },
+                    {
+                      "block": "if",
+                      "condition": {
+                        "left": {
+                          "from": "spin.picked.outcome"
+                        },
+                        "is": "equal",
+                        "right": {
+                          "value": "failed"
+                        }
+                      },
+                      "then": [
+                        {
+                          "block": "call",
+                          "target": "roundStore",
+                          "trigger": "record",
+                          "with": {
+                            "round": {
+                              "from": "spin.opened.round"
+                            },
+                            "step": {
+                              "value": "pick-failed"
+                            }
+                          },
+                          "into": "spin.recorded"
+                        },
+                        {
+                          "block": "call",
+                          "target": "wallet",
+                          "trigger": "rollBack",
+                          "with": {
+                            "id": {
+                              "from": "spin.recorded.rollback"
+                            },
+                            "of": {
+                              "from": "spin.opened.debit"
+                            },
+                            "session": {
+                              "from": "event.session"
+                            }
+                          },
+                          "into": "spin.paid"
+                        },
+                        {
+                          "block": "call",
+                          "target": "roundStore",
+                          "trigger": "close",
+                          "with": {
+                            "round": {
+                              "from": "spin.opened.round"
+                            },
+                            "as": {
+                              "value": "voided"
+                            },
+                            "balance": {
+                              "from": "spin.paid.balance"
+                            }
+                          },
+                          "into": "spin.closed"
+                        }
+                      ],
+                      "else": [
+                        {
+                          "block": "call",
+                          "target": "roundStore",
+                          "trigger": "record",
+                          "with": {
+                            "round": {
+                              "from": "spin.opened.round"
+                            },
+                            "step": {
+                              "value": "picked"
+                            },
+                            "recorded": {
+                              "from": "spin.picked.round"
+                            }
+                          },
+                          "into": "spin.recorded"
+                        },
+                        {
+                          "block": "call",
+                          "target": "wallet",
+                          "trigger": "credit",
+                          "with": {
+                            "id": {
+                              "from": "spin.recorded.credit"
+                            },
+                            "session": {
+                              "from": "event.session"
+                            },
+                            "amount": {
+                              "from": "spin.recorded.win"
+                            }
+                          },
+                          "into": "spin.paid"
+                        },
+                        {
+                          "block": "call",
+                          "target": "roundStore",
+                          "trigger": "record",
+                          "with": {
+                            "round": {
+                              "from": "spin.opened.round"
+                            },
+                            "step": {
+                              "value": "credited"
+                            }
+                          }
+                        },
+                        {
+                          "block": "call",
+                          "target": "roundStore",
+                          "trigger": "close",
+                          "with": {
+                            "round": {
+                              "from": "spin.opened.round"
+                            },
+                            "as": {
+                              "value": "settled"
+                            },
+                            "balance": {
+                              "from": "spin.paid.balance"
+                            }
+                          },
+                          "into": "spin.closed"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "block": "call",
+                  "target": "http",
+                  "trigger": "answer",
+                  "with": {
+                    "call": {
+                      "from": "event.call"
+                    },
+                    "body": {
+                      "from": "spin.closed.answer"
+                    }
+                  }
                 }
               ]
             }
           ]
-        },
-        {
-          "block": "call",
-          "target": "http",
-          "trigger": "answer",
-          "with": {
-            "call": {
-              "from": "event.call"
-            },
-            "body": {
-              "from": "spin.closed.answer"
-            }
-          }
         }
       ]
     }
