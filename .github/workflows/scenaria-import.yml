@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # The commit of octadecimal/scenaria to record.
-  SOURCE: b6e38ffbcfa36319ff6627273a478d7eaf7724dd
+  SOURCE: 9df50801f5e3b1ee4a5a5999e4648e21c40fa292
 
 jobs:
   # The old side, built twice from nothing. Each job uses the old repository's own packaging.
@@ -66,13 +66,23 @@ jobs:
           node scripts/scenaria-import/record.mjs --root scenaria --release "$RUNNER_TEMP/release" \
             --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
             --commit "$SOURCE" --out "$RUNNER_TEMP/record.json"
+      - name: Record it again with one changed file, one missing test and a changed migration
+        run: |
+          echo '//' >> "$RUNNER_TEMP/release/dist/node/apps/api/http.js"
+          sha256sum "$RUNNER_TEMP/release/MIGRATIONS.sha256" | cut -c1-64 | tr -d '\n' > "$RUNNER_TEMP/migrations"
+          mv "$RUNNER_TEMP/migrations" "$RUNNER_TEMP/release/MIGRATIONS.sha256"
+          node -e 'const fs = require("node:fs"); const [from, to] = process.argv.slice(1); fs.writeFileSync(to, JSON.stringify(JSON.parse(fs.readFileSync(from)).slice(1)));' "$RUNNER_TEMP/unit.json" "$RUNNER_TEMP/unit-broken.json"
+          node scripts/scenaria-import/record.mjs --root scenaria --release "$RUNNER_TEMP/release" \
+            --unit "$RUNNER_TEMP/unit-broken.json" --browser "$RUNNER_TEMP/browser.json" \
+            --commit "$SOURCE" --out "$RUNNER_TEMP/broken.json"
+          mv scenaria/dist/harness "$RUNNER_TEMP/editor"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: old-${{ matrix.build }}
           path: |
             ${{ runner.temp }}/record.json
-            ${{ runner.temp }}/unit.json
-            ${{ runner.temp }}/browser.json
+            ${{ runner.temp }}/broken.json
+            ${{ runner.temp }}/editor
           if-no-files-found: error
 
   # The import of the same commit with the smallest hand edits, packaged with pnpm's flat install.
@@ -141,10 +151,13 @@ jobs:
           node "$RUNNER_TEMP/tool/record.mjs" --root . --release "$RUNNER_TEMP/flat/release" \
             --unit "$RUNNER_TEMP/unit.json" --browser "$RUNNER_TEMP/browser.json" \
             --commit "$SOURCE" --out "$RUNNER_TEMP/record.json"
+          mv apps/scenaria/dist/harness "$RUNNER_TEMP/editor"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new
-          path: ${{ runner.temp }}/record.json
+          path: |
+            ${{ runner.temp }}/record.json
+            ${{ runner.temp }}/editor
           if-no-files-found: error
 
   compare:
@@ -165,5 +178,14 @@ jobs:
       - run: node --test scripts/scenaria-import/*.test.mjs
       - name: Two old builds are the same
         run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/record.json"
+      - name: The build with three faults fails with exactly these
+        run: |
+          status=0
+          node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/old-b/broken.json" | tee "$RUNNER_TEMP/broken.txt" || status=${PIPESTATUS[0]}
+          [[ $status == 1 ]]
+          grep -c '^unit: missing: ' "$RUNNER_TEMP/broken.txt" | grep -qx 1
+          grep -qx 'server: changed: apps/api/http.js' "$RUNNER_TEMP/broken.txt"
+          grep -q '^migrations: changed: ' "$RUNNER_TEMP/broken.txt"
+          grep -q '^3 unexplained, ' "$RUNNER_TEMP/broken.txt"
       - name: List how the imported build differs
         run: node scripts/scenaria-import/compare.mjs "$RUNNER_TEMP/records/old-a/record.json" "$RUNNER_TEMP/records/new/record.json" || true
