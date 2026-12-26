@@ -1,0 +1,161 @@
+import { createRunning, defineModule } from "mechanaria-engine-core/contract";
+import { clock as clockSystem } from "mechanaria-engine-core/systems/clock";
+import {
+  stage,
+  type StageElement,
+} from "mechanaria-engine-core/systems/frontend/stage";
+import descriptor from "./descriptor.json" with { type: "json" };
+import { speedUpMs, spinning, stopping, type Strip } from "./motion.ts";
+
+/** One spin, from its start until every reel is at rest. */
+interface Spin {
+  readonly since: number;
+  /** Whether a frame has shown full speed. */
+  isFull: boolean;
+  /** The `spin` triggers that wait for full speed. */
+  readonly spins: (() => void)[];
+  /** The `stop` triggers that wait for the end. It stops when there is one. */
+  readonly stops: (() => void)[];
+  /** Where the reels were when they began to stop, and when that was. */
+  landing?: { readonly from: number; readonly since: number };
+  readonly callOffFrames: () => void;
+}
+
+export const reels = defineModule(descriptor, (context, descriptor) => {
+  const clock = context.system(clockSystem);
+  const cells = context.system(stage).element(context.references["cells"]);
+  const parts = cells ? reelsOf(cells) : [];
+  const setting = (name: string) => context.settings[name] as number;
+  const strip: Strip = {
+    length: cells?.grid.rows ?? 1,
+    speed: setting("speed") / 1000,
+  };
+  const stagger = setting("stagger");
+  const bounce = setting("bounce");
+
+  return createRunning(descriptor, (announce) => {
+    let spin: Spin | undefined;
+    let snaps = 0;
+
+    /** Asks for no more frames. Returns the spin that was going on. */
+    const end = () => {
+      const ended = spin;
+      spin = undefined;
+      ended?.callOffFrames();
+      return ended;
+    };
+    const settle = (waiting: (() => void)[]) => {
+      for (const done of waiting.splice(0)) done();
+    };
+
+    const onFrame = (now: number) => {
+      const mine = spin;
+      if (!mine) return;
+      const { since, landing } = mine;
+      if (!landing) {
+        const ms = now - since;
+        const from = spinning(strip, ms);
+        for (const part of parts) part.place(from);
+        if (ms < speedUpMs) return;
+        mine.isFull = true;
+        settle(mine.spins);
+        if (mine.stops.length > 0) mine.landing = { from, since: now };
+        return;
+      }
+      for (const [reel, part] of parts.entries()) {
+        if (part.isAtRest()) continue;
+        const landsIn = strip.length / strip.speed + reel * stagger;
+        const { from } = landing;
+        part.place(
+          stopping(strip, { from, landsIn, bounce }, now - landing.since),
+        );
+        if (!part.isAtRest()) continue;
+        announce("reelStopped", { reel });
+        // Whoever heard it may have ended this spin.
+        if (spin !== mine) return;
+      }
+      if (parts.some((part) => !part.isAtRest())) return;
+      end();
+      settle(mine.stops);
+    };
+
+    /**
+     * Settles every trigger that waits, also when a listener fails. Returns false when a
+     * snap came in between.
+     */
+    const putAtRest = () => {
+      const before = snaps;
+      const ended = end();
+      const moving = [...parts.entries()].filter(
+        ([, part]) => !part.isAtRest(),
+      );
+      for (const [, part] of moving) part.place(undefined);
+      try {
+        for (const [reel] of moving) {
+          announce("reelStopped", { reel });
+          if (snaps !== before) return false;
+        }
+        return true;
+      } finally {
+        if (snaps === before) {
+          // The spins first, so that `stopped` is the last event.
+          settle(ended?.spins ?? []);
+          settle(ended?.stops ?? []);
+        }
+      }
+    };
+
+    // These are not async functions. What each settles is then announced in the order
+    // in which it was settled, and before the next frame.
+    return {
+      triggers: {
+        spin() {
+          if (spin && spin.stops.length > 0 && !putAtRest()) return;
+          // The first frame moves them. Until then they are at rest, as is seen.
+          spin ??= {
+            since: clock.now(),
+            isFull: false,
+            spins: [],
+            stops: [],
+            callOffFrames: clock.eachFrame(onFrame),
+          };
+          const { isFull, spins } = spin;
+          if (isFull) return;
+          return new Promise<void>((resolve) => void spins.push(resolve));
+        },
+        stop() {
+          const stops = spin?.stops;
+          if (!stops) return;
+          return new Promise<void>((resolve) => void stops.push(resolve));
+        },
+        stopAtOnce() {
+          putAtRest();
+        },
+      },
+      reads: { isSpinning: () => parts.some((part) => !part.isAtRest()) },
+      snap() {
+        snaps += 1;
+        end();
+        for (const part of parts) part.place(undefined);
+      },
+    };
+  });
+});
+
+/** The reels of an area, each placed by how many cells it is below rest. */
+function reelsOf(area: StageElement) {
+  const { cells, opening, rows } = area.grid;
+  const height = opening.height / rows;
+  return cells.map((_, column) => {
+    const part = area.reel(column);
+    let atRest = true;
+    return {
+      isAtRest: () => atRest,
+      /** Undefined puts it at rest. */
+      place(cells: number | undefined) {
+        atRest = cells === undefined;
+        part.move(0, (cells ?? 0) * height);
+      },
+    };
+  });
+}

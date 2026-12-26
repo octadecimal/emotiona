@@ -41,24 +41,35 @@ export interface LibraryCardOptions {
 
 const only = "only";
 
-/** The libraries to show: all of them, or the one that a person chose to see alone. */
+/** The library that a person chose to run, or null while all of them are listed. */
+function chosenLibrary({ location }: Document) {
+  return new URL(location.href).searchParams.get(only);
+}
+
+/** The libraries to show: all of them, or the one that runs. */
 export function librariesToShow({ page, registry }: LibraryCardOptions) {
-  const name = new URL(page.location.href).searchParams.get(only);
+  const name = chosenLibrary(page);
   return registry.filter(
     (library) => name === null || published(library).name === name,
   );
 }
 
-/** Runs a module or a group by itself, as the only library of a game. */
+/**
+ * Runs a module or a group by itself, as the only library of a game. Only one can run at
+ * a time, because no two graphs may use the same systems. The list of all starts none.
+ */
 export function libraryCard(library: Library, options: LibraryCardOptions) {
   const { page, systems, registry, scenes, note } = options;
   const { name, title, about } = published(library);
+  if (chosenLibrary(page) === null) {
+    return card(title, about, [link(page, "Run it", name)]);
+  }
   const world = {
     libraries: registry,
     systems: systems.map(({ contract }) => contract.descriptor),
     engineFields,
   };
-  const content: Node[] = [aloneLink(page, name)];
+  const content: Node[] = [link(page, "Show every library", null)];
   // What the address has wrong must not keep a person from choosing again.
   const open = (choices: Choices) => gameOf(library, world, scenes, choices);
   const problem = (error: unknown) => {
@@ -201,14 +212,9 @@ function typeOf(setting: Setting) {
   }
 }
 
-/** A group and its modules draw on the same elements, so one can be shown without them. */
-function aloneLink(page: Document, name: string) {
-  const isAlone = new URL(page.location.href).searchParams.has(only);
-  return element(
-    "a",
-    { href: addressWith(page, only, isAlone ? null : name) },
-    isAlone ? "Show every library" : "Show it alone",
-  );
+/** Leads to the page that runs this library, or to the list of all. */
+function link(page: Document, words: string, library: string | null) {
+  return element("a", { href: addressWith(page, only, library) }, words);
 }
 
 function addressWith(

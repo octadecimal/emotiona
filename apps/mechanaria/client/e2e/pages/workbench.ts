@@ -172,10 +172,30 @@ const lost = defineGroup({
   children: { gone: { library: "mechanaria-gone-frontend", version } },
 });
 
+/** Has a name without a break in every place of its card. */
+const long = "aNameThatIsMuchLongerThanAPhoneIsWideAndHasNoPlaceToBreak";
+const wordy = defineModule(
+  {
+    name: "mechanaria-wordy-frontend",
+    version,
+    title: long,
+    about: long,
+    settings: { [long]: { type: "number", title: "Long", default: 0 } },
+    references: { [long]: { kind: "sound", title: "Long" } },
+    fields: { [long]: { type: "text", start: "" } },
+    triggers: {
+      [long]: { with: { [long]: { type: "text" } }, finishes: "ended" },
+    },
+    events: { ended: {} },
+  },
+  (_, descriptor) =>
+    createRunning(descriptor, () => ({ triggers: { [long]: () => {} } })),
+);
+
 showWorkbench({
   page: document,
   systems: Object.values(await startSystems(document)),
-  registry: [readout, deaf, inner, both, lost],
+  registry: [readout, deaf, inner, both, lost, wordy],
   scenes,
   rounds: { win, loss },
 });
