@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { open, readFile, realpath, rename, rm } from "node:fs/promises";
+import { readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { checkGame } from "mechanaria-engine-core/document";
@@ -36,8 +36,10 @@ export async function openGameFile(
   if (!isInside(await realpath(repository), path)) {
     throw new Error(`${file} is outside the repository.`);
   }
-  const problems = problemsOf(await readFile(path, "utf8"));
-  if (problems) throw new Error(`${file} is not a game.\n${problems}`);
+  const checked = checkGame(contentOf(await readFile(path), file).document);
+  if (!checked.ok) {
+    throw new Error(`${file} is not a game.\n${inWords(checked.problems)}`);
+  }
 
   let last: Promise<unknown> = Promise.resolve();
   /** One after the other. On Windows a file that is being read cannot be replaced. */
@@ -52,13 +54,7 @@ export async function openGameFile(
       inTurn(async () => {
         const bytes = await readIfThere(path);
         if (!bytes) throw new Unavailable("The game's file is gone.");
-        const document = jsonOf(bytes.toString());
-        if (document instanceof SyntaxError) {
-          throw new Unavailable(
-            `The game's file is broken. ${document.message}`,
-          );
-        }
-        return { document, version: hash(bytes) };
+        return { document: contentOf(bytes).document, version: hash(bytes) };
       }),
     save: (document, version) => inTurn(() => replace(path, document, version)),
   };
@@ -66,6 +62,51 @@ export async function openGameFile(
 
 /** Why the file cannot be used, in words for the page, so without a path in them. */
 export class Unavailable extends Error {}
+
+/**
+ * What a file holds. Throws when the studio could not write the file again as it is, so
+ * that a save changes nothing that nobody edited. Only at the start is the file named.
+ */
+function contentOf(bytes: Buffer, name = "The game's file") {
+  let text: string;
+  try {
+    // A byte order mark stays, and is then no JSON.
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Unavailable(`${name} is not valid UTF-8.`);
+  }
+  const document = jsonOf(text);
+  if (document instanceof SyntaxError) {
+    throw new Unavailable(`${name} is broken. ${document.message}`);
+  }
+  const change = firstChange(text, JSON.stringify(document));
+  if (change) {
+    throw new Unavailable(
+      `${name} is written in a way that a save would change. ${change} Correct it by hand.`,
+    );
+  }
+  return { text, document };
+}
+
+/** Each string, number, word and sign of a JSON text, without the white space between. */
+const jsonParts = /"(?:[^"\\]+|\\.)*"|[{}[\],:]|[^\s"{}[\],:]+/g;
+
+/** Where a text first differs from how the studio would write it, but for white space. */
+function firstChange(text: string, rewritten: string): string | undefined {
+  const parts = rewritten.matchAll(jsonParts);
+  for (const { 0: has, index } of text.matchAll(jsonParts)) {
+    const next = parts.next();
+    const writes = next.done ? "nothing" : next.value[0];
+    if (has !== writes) {
+      const line = text.slice(0, index).split("\n").length;
+      return `Line ${line} has ${has}, and the studio would write ${writes}.`;
+    }
+  }
+  return undefined;
+}
 
 const changedOnDisk: Saved = {
   saved: false,
@@ -85,8 +126,7 @@ async function replace(
   if (!checked.ok) {
     return refused(`This is not a game.\n${inWords(checked.problems)}`);
   }
-  const before = bytes.toString();
-  const old: unknown = JSON.parse(before);
+  const { text: before, document: old } = contentOf(bytes);
   // Text is compared, here and below, so another order of names is a change too. The
   // file keeps the order that a document has, and Git shows it.
   if (backendOf(document) !== backendOf(old)) {
@@ -101,31 +141,49 @@ async function replace(
   const folder = dirname(path);
   await expectInPlace(folder);
   const temporary = join(folder, `.${basename(path)}.${randomUUID()}`);
+  let saved: Saved;
   try {
-    const handle = await open(temporary, "wx");
+    await writeFile(temporary, after, { flag: "wx", flush: true });
+    saved = await moveOver(path, temporary, version, hash(after));
+  } catch (error) {
+    await cleanUp(temporary);
+    throw error;
+  }
+  // After a save it has become the game's file, so there is nothing to clean up.
+  if (!saved.saved) await cleanUp(temporary);
+  return saved;
+}
+
+/** Replaces the file in one step, if it still has the old version. */
+async function moveOver(
+  path: string,
+  temporary: string,
+  version: string,
+  newVersion: string,
+): Promise<Saved> {
+  for (const wait of [...waits, undefined]) {
     try {
-      await handle.writeFile(after);
-      await handle.sync();
-    } finally {
-      await handle.close();
+      // Again, because formatting and writing took a while. No system can replace a
+      // file only if it still holds the same. So a change by another program, or a
+      // folder that becomes a link, between these lines is not noticed.
+      const now = await readIfThere(path);
+      if (!now || hash(now) !== version) return changedOnDisk;
+      await rename(temporary, path);
+      return { saved: true, version: newVersion };
+    } catch (error) {
+      if (!hasCode(error, "EPERM", "EBUSY", "EACCES")) throw error;
+      if (wait !== undefined) await setTimeout(wait);
     }
-    for (const wait of [...waits, undefined]) {
-      try {
-        // Again, because formatting and writing took a while. No system can replace a
-        // file only if it still holds the same. So a change by another program, or a
-        // folder that becomes a link, between these lines is not noticed.
-        const now = await readIfThere(path);
-        if (!now || hash(now) !== version) return changedOnDisk;
-        await rename(temporary, path);
-        return { saved: true, version: hash(after) };
-      } catch (error) {
-        if (!hasCode(error, "EPERM", "EBUSY", "EACCES")) throw error;
-        if (wait !== undefined) await setTimeout(wait);
-      }
-    }
-    return refused("Another program has the game's file in use. Save again.");
-  } finally {
+  }
+  return refused("Another program has the game's file in use. Save again.");
+}
+
+/** Only tells the terminal when it fails, because why nothing was saved matters more. */
+async function cleanUp(temporary: string): Promise<void> {
+  try {
     await rm(temporary, { force: true });
+  } catch (error) {
+    console.error(`Delete ${temporary} by hand.`, error);
   }
 }
 
@@ -196,14 +254,6 @@ export function jsonOf(text: string): unknown {
     if (error instanceof SyntaxError) return error;
     throw error;
   }
-}
-
-/** Why a file's text is not a game, or undefined when it is one. */
-function problemsOf(text: string): string | undefined {
-  const json = jsonOf(text);
-  if (json instanceof SyntaxError) return json.message;
-  const checked = checkGame(json);
-  return checked.ok ? undefined : inWords(checked.problems);
 }
 
 const inWords = (

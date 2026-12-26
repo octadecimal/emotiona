@@ -4,6 +4,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { expect, it, onTestFinished } from "vitest";
+import { openGameFile } from "./game-file.ts";
 import { ask, makeRepository, sampleText } from "./studio.test-support.ts";
 
 /** So large that writing it takes several steps, and a stop can fall between them. */
@@ -14,6 +15,15 @@ async function largeGame() {
     "A long text that makes the file large. ".repeat(2),
   ]);
   return { ...game, text: { en: Object.fromEntries(words) as unknown } };
+}
+
+/** What a save that nobody stops writes. */
+async function savedText(game: object, before: string) {
+  const { repository, file } = await makeRepository(before);
+  const opened = await openGameFile(repository, file);
+  const { version } = await opened.read();
+  await opened.save({ ...game, title: "Changed" }, version);
+  return readFile(file, "utf8");
 }
 
 /** Starts a server, stops it once a save has begun to write, and gives what is left. */
@@ -57,7 +67,7 @@ it(
   async () => {
     const game = await largeGame();
     const before = `${JSON.stringify(game, null, 2)}\n`;
-    const after = before.replace('"Pocket Lines"', '"Changed"');
+    const after = await savedText(game, before);
     // The stop can come too late on a busy machine, so it has a few tries.
     let stoppedInTime = false;
     for (let run = 0; run < 8 && !stoppedInTime; run += 1) {

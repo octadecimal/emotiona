@@ -68,6 +68,25 @@ it.each(["0", "65536", "-1", "80.5", "1e3", " 80", "port"])(
   },
 );
 
+it.each([
+  [{ MECHANARIA_STUDIO_PORT: "5284" }, "dev and edit"],
+  [{ MECHANARIA_STUDIO_EDIT_PORT: "5283" }, "dev and edit"],
+  [
+    { MECHANARIA_STUDIO_PORT: "5299", MECHANARIA_STUDIO_EDIT_PORT: "5299" },
+    "dev and edit",
+  ],
+  [{ MECHANARIA_STUDIO_EDIT_PORT: "5285" }, "edit and try-save"],
+  [{ MECHANARIA_STUDIO_TRY_PORT: "5283" }, "dev and try-save"],
+])("starts nothing when two commands have one port: %j", async (set, which) => {
+  onTestFinished(() => void vi.unstubAllEnvs());
+  for (const [name, port] of Object.entries(set)) vi.stubEnv(name, port);
+  for (const mode of ["development", "edit"]) {
+    await expect(resolveConfig({ root, mode }, "serve")).rejects.toThrow(
+      `${which} have the same port`,
+    );
+  }
+});
+
 it("serves what the page needs, and no other file of the repository", async () => {
   const port = 5294;
   vi.stubEnv("MECHANARIA_STUDIO_PORT", String(port));

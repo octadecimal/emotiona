@@ -14,8 +14,30 @@ export const file = resolve(
     "libs/mechanaria/engine/core/schemas/samples/valid/games/pocket-lines.json",
 );
 
+/**
+ * The port of each command. No two may have the same one: where a shared `dev` was, the
+ * address would still be shared when `edit` starts there.
+ */
+export function ports() {
+  const all = {
+    dev: portOf("MECHANARIA_STUDIO_PORT", 5283),
+    edit: portOf("MECHANARIA_STUDIO_EDIT_PORT", 5284),
+    "try-save": portOf("MECHANARIA_STUDIO_TRY_PORT", 5285),
+  };
+  const entries = Object.entries(all);
+  for (const [index, [name, port]] of entries.entries()) {
+    const same = entries.slice(index + 1).find(([, other]) => other === port);
+    if (same) {
+      throw new Error(
+        `${name} and ${same[0]} have the same port, ${port}. Give each its own.`,
+      );
+    }
+  }
+  return all;
+}
+
 /** The port that a setting gives. Without one, or with an empty one, the standard. */
-export function portOf(name: string, standard: number): number {
+function portOf(name: string, standard: number): number {
   const text = process.env[name];
   if (!text) return standard;
   const port = /^[0-9]{1,5}$/.test(text) ? Number(text) : 0;

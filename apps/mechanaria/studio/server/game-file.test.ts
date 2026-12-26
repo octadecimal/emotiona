@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdir,
   readdir,
@@ -7,12 +8,13 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { openGameFile } from "./game-file.ts";
 import {
   canLinkFiles,
   makeRepository,
+  sample,
   sampleText,
   temporaryFolder,
 } from "./studio.test-support.ts";
@@ -255,9 +257,105 @@ it.runIf(canLinkFiles)(
 );
 
 it.each([
-  ["no JSON", "{"],
-  ["no game", '{ "title": "Pocket Lines" }\n'],
-])("refuses a file that is %s", async (_name, content) => {
+  ["no JSON", "{", "is broken"],
+  ["no game", '{ "title": "Pocket Lines" }\n', "is not a game"],
+])("refuses a file that is %s", async (_name, content, why) => {
   const { repository, file } = await makeRepository(content);
-  await expect(openGameFile(repository, file)).rejects.toThrow("is not a game");
+  await expect(openGameFile(repository, file)).rejects.toThrow(why);
+});
+
+/** The hash that the page would have, had the server given the file out. */
+const versionOf = async (file: string) =>
+  createHash("sha256")
+    .update(await readFile(file))
+    .digest("hex");
+
+/** Expects that a file is refused at the start, and later when it becomes like this. */
+async function expectRefused(content: string | Buffer, why: string) {
+  const { repository, file } = await makeRepository();
+  const game = await openGameFile(repository, file);
+  const { document } = await game.read();
+  await writeFile(file, content);
+  const before = await readFile(file);
+
+  await expect(openGameFile(repository, file)).rejects.toThrow(why);
+  await expect(game.read()).rejects.toThrow(why);
+  await expect(
+    game.save({ ...(document as object), title: "x" }, await versionOf(file)),
+  ).rejects.toThrow(why);
+  expect(await readFile(file)).toEqual(before);
+}
+
+it.each([
+  [
+    "a number that is too long",
+    '"stagger": 140',
+    '"stagger": 9007199254740993',
+    "Line 65 has 9007199254740993, and the studio would write 9007199254740992.",
+  ],
+  [
+    "a number with a needless zero",
+    '"stagger": 140',
+    '"stagger": 1.0',
+    "Line 65 has 1.0, and the studio would write 1.",
+  ],
+  [
+    "a needless escape",
+    '"startBalance": "100000"',
+    '"startBalance": "\\u0031"',
+    '"\\u0031", and the studio would write "1".',
+  ],
+  [
+    "a name like a number, which moves to the front",
+    '"win": "Win"',
+    '"win": "Win", "1": "One"',
+    'has "balance", and the studio would write "1".',
+  ],
+  [
+    "a name that appears twice",
+    '"title": "Pocket Lines"',
+    '"title": "First", "title": "Pocket Lines"',
+    'Line 4 has "First", and the studio would write "Pocket Lines".',
+  ],
+  [
+    "the same entry twice",
+    '"title": "Pocket Lines"',
+    '"title": "Pocket Lines", "title": "Pocket Lines"',
+    'Line 4 has "title", and the studio would write "math".',
+  ],
+])("refuses a file with %s", async (_name, now, then, why) => {
+  const text = await sampleText();
+  expect(text).toContain(now);
+  await expectRefused(text.replace(now, then), why);
+});
+
+it("refuses a file that is not valid UTF-8", async () => {
+  const [before = "", after = ""] = (await sampleText()).split("Pocket Lines");
+  await expectRefused(
+    Buffer.concat([
+      Buffer.from(`${before}Caf`),
+      Buffer.from([0xe9]),
+      Buffer.from(after),
+    ]),
+    "not valid UTF-8",
+  );
+});
+
+it("refuses a file with a byte order mark, which a save would lose", async () => {
+  await expectRefused(`\uFEFF${await sampleText()}`, "is broken");
+});
+
+it("opens every sample game", async () => {
+  const names = await readdir(dirname(sample));
+  expect(names).toEqual(["every-part.json", "pocket-lines.json"]);
+  for (const name of names) {
+    const { repository, file } = await makeRepository(
+      await readFile(join(dirname(sample), name), "utf8"),
+    );
+    const { document, version } = await (
+      await openGameFile(repository, file)
+    ).read();
+    expect(document).toBeTypeOf("object");
+    expect(version).toBe(await versionOf(file));
+  }
 });

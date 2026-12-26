@@ -5,7 +5,7 @@ import { basename, join, relative } from "node:path";
 import { createServer } from "vite";
 import { z } from "zod";
 import { gameFileAddress } from "../src/storage.ts";
-import { copies, file, portOf, repository } from "./settings.ts";
+import { copies, file, ports, repository } from "./settings.ts";
 
 type Entries = Record<string, unknown>;
 const isEntries = (value: unknown): value is Entries =>
@@ -40,7 +40,7 @@ function git(...parts: string[]): string {
 }
 
 // A port of its own, and so a copy of its own, beside a studio that is running.
-const port = portOf("MECHANARIA_STUDIO_TRY_PORT", 5285);
+const port = ports()["try-save"];
 const server = await createServer({
   root: join(import.meta.dirname, ".."),
   mode: "development",
