@@ -86,14 +86,16 @@ function SettingField({
     setting.type === "money" ? moneyLabel(studio, shown) : undefined;
   const unit = number ? setting.unit : undefined;
   const startGesture = () => `${id}-${++sequence.current}`;
-  const commit = (next: SettingRow["value"], group?: string) => {
+  const commit = (next: SettingRow["value"] | undefined, group?: string) => {
     if (!at) return false;
     const problems = studio.document.run(
-      { command: "set-setting", at, value: next },
+      next === undefined
+        ? { command: "clear-setting", at }
+        : { command: "set-setting", at, value: next },
       group,
     );
     if (!problems.length) {
-      setPrevious(next);
+      setPrevious(next ?? standard);
       setExternalEdit(false);
     }
     setError(
@@ -101,9 +103,9 @@ function SettingField({
         ? problems.map(({ message }) => message).join(" ")
         : undefined,
     );
-    setDraft(
-      problems.length && typeof next !== "boolean" ? String(next) : undefined,
-    );
+    if (!problems.length) setDraft(undefined);
+    else if (next !== undefined && typeof next !== "boolean")
+      setDraft(String(next));
     return problems.length === 0;
   };
   const apply = (text: string, badInput: boolean) => {
@@ -158,17 +160,7 @@ function SettingField({
         {...(error && { error })}
         {...(at && {
           onRevert: () => {
-            const problems = studio.document.run({
-              command: "clear-setting",
-              at,
-            });
-            if (problems.length) {
-              setError(problems.map(({ message }) => message).join(" "));
-            } else {
-              setDraft(undefined);
-              setError(undefined);
-              field.current?.focus();
-            }
+            if (commit(undefined)) field.current?.focus();
           },
         })}
       >

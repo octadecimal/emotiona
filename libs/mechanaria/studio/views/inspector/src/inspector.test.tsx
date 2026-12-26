@@ -416,3 +416,18 @@ it("drops a refused draft after an external edit and keeps a refusal after its o
   expect(field).toHaveValue(9);
   expect(screen.getByRole("alert")).toHaveTextContent(/The most is 5/);
 });
+
+it("keeps a refused draft after reverting the same field", async () => {
+  const user = userEvent.setup();
+  const { studio } = await openStandIn();
+  studio.selection.select({ kind: "module", path: meter });
+  render(<Inspector studio={studio} />);
+  const field = screen.getByRole("spinbutton", { name: "Brightness" });
+  await user.click(screen.getByRole("button", { name: "Revert Brightness" }));
+  expect(field).toHaveValue(1);
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "9" } });
+  await user.tab();
+  expect(field).toHaveValue(9);
+  expect(screen.getByRole("alert")).toHaveTextContent(/The most is 5/);
+});
