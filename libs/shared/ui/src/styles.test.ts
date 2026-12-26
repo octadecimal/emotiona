@@ -15,6 +15,22 @@ const partSheets = styleSheets().filter(
   (path) => path.includes("/") && !path.startsWith("themes/"),
 );
 
+it("disables skeleton animation for both reduced-motion settings", () => {
+  const media = new Set<string>();
+  const page = new Set<string>();
+  read("skeleton/skeleton.css").walkDecls("animation", (declaration) => {
+    const rule = declaration.parent;
+    if (declaration.value !== "none" || rule?.type !== "rule") return;
+    const parent = rule.parent;
+    if (parent?.type === "atrule" && parent.name === "media") {
+      if (rule.selector === ".ui-skeleton") media.add(parent.params);
+    }
+    if (parent?.type === "root") page.add(rule.selector);
+  });
+  expect(media).toContain("(prefers-reduced-motion: reduce)");
+  expect(page).toContain(':root[data-reduced-motion="true"] .ui-skeleton');
+});
+
 function imports(path: string): string[] {
   const found: string[] = [];
   read(path).walkAtRules("import", (rule) => {

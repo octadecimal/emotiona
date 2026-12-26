@@ -1,0 +1,74 @@
+.ui-skeleton-group {
+  width: 100%;
+  min-width: 0;
+}
+.ui-skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.ui-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--row-height);
+  border-top: 1px solid var(--color-line);
+}
+.ui-skeleton-row:first-child {
+  border-top: 0;
+}
+.ui-skeleton {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-chip);
+  background: linear-gradient(
+    90deg,
+    var(--color-raised) 0%,
+    var(--color-skeleton-sheen) 50%,
+    var(--color-raised) 100%
+  );
+  background-size: 200% 100%;
+  animation: ui-skeleton-shimmer 1.4s linear infinite;
+  flex: none;
+}
+.ui-skeleton-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-menu-item);
+}
+.ui-skeleton-bar {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.ui-skeleton-spacer {
+  flex: 1;
+}
+.ui-skeleton-end {
+  width: 40px;
+}
+@keyframes ui-skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton {
+    animation: none;
+  }
+}
+:root[data-reduced-motion="true"] .ui-skeleton {
+  animation: none;
+}
+
+@media (max-width: 640px) {
+  .ui-skeleton-row {
+    height: 52px;
+  }
+  .ui-skeleton-icon {
+    width: 28px;
+    height: 28px;
+  }
+}
