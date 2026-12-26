@@ -12,7 +12,7 @@ import { libraryFiles } from '../../libs/mechanaria/tools/src/library-files.ts';
 import { promisify } from 'node:util';
 import { checkJobs } from './check.mjs';
 import { decideRoute, nxIn } from './route.mjs';
-import { emotiona, jobNames, productJobs } from './route-table.mjs';
+import { emotiona, jobNames, productJobs, scenariaCompanionJobs } from './route-table.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'ci-routes-in-nx-'));
@@ -120,8 +120,8 @@ const mechanaria = ['mechanaria'];
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
 const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
-const scenaria = ['scenaria', 'scenaria_recovery'];
-const everything = [...otherProductJobs, 'scenaria_recovery', ...rust, 'deploy_checks', 'other_projects'];
+const scenaria = ['scenaria', ...scenariaCompanionJobs];
+const everything = [...otherProductJobs, ...scenariaCompanionJobs, ...rust, 'deploy_checks', 'other_projects'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/shared/emotiona-consumer/src/index.ts';
 

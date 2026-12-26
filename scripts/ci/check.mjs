@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { versionState as readVersionState } from '../release/rule.ts';
-import { emotiona, jobNames, otherProjectsJob, productJobs, scenariaRecoveryJob, undividedPart, workspaceParts, workspaceTasks } from './route-table.mjs';
+import { emotiona, jobNames, otherProjectsJob, productJobs, scenariaCompanionJobs, undividedPart, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 // Fails unless the parts of the workspace job together check each of its projects once,
 // and do each of its other tasks once.
@@ -58,7 +58,7 @@ export function readRoute(text, { eventName, versionState }) {
   if (jobs.release && jobs.release_studio_preview) fail('two release jobs run');
   if (jobs.release_studio_preview && (push || !jobs.browser_api)) fail('the release rehearsal cannot run');
   const scenaria = productJobs['product:scenaria'];
-  if (jobs[scenaria] !== jobs[scenariaRecoveryJob]) fail('the jobs of Scenaria do not run together');
+  if (scenariaCompanionJobs.some((job) => jobs[job] !== jobs[scenaria])) fail('the jobs of Scenaria do not run together');
   if (scenariaRelease && (!push || !jobs[scenaria])) fail('the release of Scenaria cannot be built');
   for (const job of [...Object.values(productJobs), otherProjectsJob]) {
     const runs = job === productJobs[emotiona] ? works : jobs[job];
@@ -97,13 +97,19 @@ export function checkJobs(needs, context) {
 // The browser job in .github/workflows/ci.yml uses the same count.
 // check.test.mjs fails when they differ.
 export const browserShards = 6;
+export const scenariaBrowserShards = 8;
+
+function shardNames(job, count) {
+  return Array.from({ length: count }, (_, index) => `${job} (${index + 1}/${count})`);
+}
 
 // The jobs that run in parts, by the name of each part. `needs` gives one result for all of them.
 export function partJobs({ jobs, parts }) {
   const workspace = jobs.workspace_trusted ? 'workspace_trusted' : 'workspace';
   return [
     ...parts.map(({ name }) => `${workspace} (${name})`),
-    ...(jobs.browser ? Array.from({ length: browserShards }, (_, index) => `browser (${index + 1}/${browserShards})`) : []),
+    ...(jobs.browser ? shardNames('browser', browserShards) : []),
+    ...(jobs.scenaria_browser ? shardNames('scenaria_browser', scenariaBrowserShards) : []),
   ];
 }
 
@@ -122,12 +128,12 @@ export function checkPartJobs(jobs, names) {
 // keyed `<project>:<file>:<title>`. No journey skips today.
 export const skipExceptions = new Map();
 
-function indexTests(tests, label) {
+function indexTests(tests, label, projects) {
   if (!Array.isArray(tests)) throw new Error(`Missing ${label} test manifest`);
   const indexed = new Map();
   for (const entry of tests) {
     if (
-      !entry || !['setup', 'desktop', 'narrow-phone'].includes(entry.project) ||
+      !entry || !projects.includes(entry.project) ||
       !['id', 'file', 'title', 'status'].every((field) => typeof entry[field] === 'string' && entry[field])
     ) {
       throw new Error(`Invalid browser test entry in ${label}`);
@@ -140,21 +146,33 @@ function indexTests(tests, label) {
 }
 
 export function checkBrowser(inventory, ...shards) {
-  if (shards.length !== browserShards) {
-    throw new Error(`Expected ${browserShards} browser shards, got ${shards.length}`);
+  return checkBrowserShards(inventory, shards, {
+    count: browserShards, projects: ['setup', 'desktop', 'narrow-phone'], exceptions: skipExceptions,
+  });
+}
+
+export function checkScenariaBrowser(inventory, ...shards) {
+  return checkBrowserShards(inventory, shards, {
+    count: scenariaBrowserShards, projects: ['scenaria'], exceptions: new Map(),
+  });
+}
+
+function checkBrowserShards(inventory, shards, { count, projects, exceptions }) {
+  if (shards.length !== count) {
+    throw new Error(`Expected ${count} browser shards, got ${shards.length}`);
   }
-  const expected = indexTests(inventory, 'unsharded');
-  if (!['setup', 'desktop', 'narrow-phone'].every(
+  const expected = indexTests(inventory, 'unsharded', projects);
+  if (!projects.every(
     (project) => inventory.some((entry) => entry.project === project),
   )) {
-    throw new Error('Unsharded inventory must include setup and both browser projects');
+    throw new Error(`Unsharded inventory must include ${projects.join(', ')}`);
   }
   const seen = new Set();
   const counts = [];
   const setupIds = [...expected.keys()].filter((key) => key.startsWith('setup:'));
   for (const [offset, tests] of shards.entries()) {
     const label = `browser shard ${offset + 1}`;
-    const shard = indexTests(tests, label);
+    const shard = indexTests(tests, label, projects);
     if (!setupIds.every((key) => shard.has(key))) {
       throw new Error(`Missing setup test IDs in ${label}`);
     }
@@ -170,7 +188,7 @@ export function checkBrowser(inventory, ...shards) {
         seen.add(key);
       }
       if (entry.status === 'skipped') {
-        const exception = skipExceptions.get(`${entry.project}:${entry.file}:${entry.title}`);
+        const exception = exceptions.get(`${entry.project}:${entry.file}:${entry.title}`);
         if (!exception || entry.skipReason !== exception) {
           throw new Error(`Unexpected skip in ${label}: ${entry.project} ${entry.file} ${entry.title}`);
         }
@@ -200,13 +218,15 @@ if (import.meta.main) {
     });
   } else if (command === 'part-jobs' && args.length === 0) {
     checkPartJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs), partJobs(JSON.parse(process.env.ROUTE)));
-  } else if (command === 'browser' && args.length > 0) {
-    const counts = checkBrowser(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
+  } else if ((command === 'browser' || command === 'scenaria-browser') && args.length > 0) {
+    const verify = command === 'browser' ? checkBrowser : checkScenariaBrowser;
+    const counts = verify(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
     for (const { label, passed, skipped } of counts) {
       console.log(`${label}: ${passed} passed, ${skipped} documented skips`);
     }
-    console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
+    console.log(command === 'browser' ? 'Desktop and narrow-phone test IDs match the unsharded inventory.'
+      : 'Scenaria test IDs and names match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs jobs with NEEDS, part-jobs with ROUTE, or browser INVENTORY and one manifest for each shard in order');
+    throw new Error('Use check.mjs jobs with NEEDS, part-jobs with ROUTE, or browser/scenaria-browser INVENTORY and one manifest for each shard in order');
   }
 }

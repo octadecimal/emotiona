@@ -10,8 +10,11 @@ const EXPECTED_PATHS = [
   'github.ref',
   'needs.check.result',
   'needs.scenaria.result',
+  'needs.scenaria_build.result',
+  'needs.scenaria_browser.result',
+  'needs.scenaria_release.result',
   'needs.scenaria_recovery.result',
-  'needs.scenaria.outputs.release',
+  'needs.scenaria_release.outputs.release',
   `vars.${DEPLOY_ENABLED_VAR}`,
 ] as const;
 
@@ -26,7 +29,10 @@ export interface DeployGuardContext {
   github: { repository: string; event_name: string; ref: string };
   needs: {
     check: { result: string };
-    scenaria: { result: string; outputs: { release: string } };
+    scenaria: { result: string };
+    scenaria_build: { result: string };
+    scenaria_browser: { result: string };
+    scenaria_release: { result: string; outputs: { release: string } };
     scenaria_recovery: { result: string };
   };
   vars: Record<string, string | undefined>;
@@ -34,11 +40,7 @@ export interface DeployGuardContext {
 
 export interface DeployGuardOverrides {
   github?: Partial<DeployGuardContext['github']>;
-  needs?: {
-    check?: Partial<DeployGuardContext['needs']['check']>;
-    scenaria?: Partial<DeployGuardContext['needs']['scenaria']>;
-    scenaria_recovery?: Partial<DeployGuardContext['needs']['scenaria_recovery']>;
-  };
+  needs?: { [Job in keyof DeployGuardContext['needs']]?: Partial<DeployGuardContext['needs'][Job]> };
   vars?: Record<string, string | undefined>;
 }
 
@@ -147,8 +149,11 @@ function resolveGuardPath(context: DeployGuardContext, path: GuardPath): string 
   if (path === 'github.ref') return context.github.ref;
   if (path === 'needs.check.result') return context.needs.check.result;
   if (path === 'needs.scenaria.result') return context.needs.scenaria.result;
+  if (path === 'needs.scenaria_build.result') return context.needs.scenaria_build.result;
+  if (path === 'needs.scenaria_browser.result') return context.needs.scenaria_browser.result;
+  if (path === 'needs.scenaria_release.result') return context.needs.scenaria_release.result;
   if (path === 'needs.scenaria_recovery.result') return context.needs.scenaria_recovery.result;
-  if (path === 'needs.scenaria.outputs.release') return context.needs.scenaria.outputs.release;
+  if (path === 'needs.scenaria_release.outputs.release') return context.needs.scenaria_release.outputs.release;
   return context.vars[DEPLOY_ENABLED_VAR] ?? '';
 }
 
@@ -156,7 +161,10 @@ export const allowedDeployContext: DeployGuardContext = {
   github: { repository: 'octadecimal/slotbench', event_name: 'push', ref: 'refs/heads/main' },
   needs: {
     check: { result: 'success' },
-    scenaria: { result: 'success', outputs: { release: 'true' } },
+    scenaria: { result: 'success' },
+    scenaria_build: { result: 'success' },
+    scenaria_browser: { result: 'success' },
+    scenaria_release: { result: 'success', outputs: { release: 'true' } },
     scenaria_recovery: { result: 'success' },
   },
   vars: { [DEPLOY_ENABLED_VAR]: 'true' },
@@ -168,6 +176,9 @@ export function buildDeployGuardContext(overrides: DeployGuardOverrides = {}): D
     needs: {
       check: { ...allowedDeployContext.needs.check, ...overrides.needs?.check },
       scenaria: { ...allowedDeployContext.needs.scenaria, ...overrides.needs?.scenaria },
+      scenaria_build: { ...allowedDeployContext.needs.scenaria_build, ...overrides.needs?.scenaria_build },
+      scenaria_browser: { ...allowedDeployContext.needs.scenaria_browser, ...overrides.needs?.scenaria_browser },
+      scenaria_release: { ...allowedDeployContext.needs.scenaria_release, ...overrides.needs?.scenaria_release },
       scenaria_recovery: { ...allowedDeployContext.needs.scenaria_recovery, ...overrides.needs?.scenaria_recovery },
     },
     vars: overrides.vars ? { ...overrides.vars } : { ...allowedDeployContext.vars },
@@ -203,8 +214,8 @@ test('deploy_scenaria workflow guard allows only enabled main pushes on octadeci
     ['failed scenaria job', { needs: { scenaria: { result: 'failure' } } }],
     ['cancelled scenaria job', { needs: { scenaria: { result: 'cancelled' } } }],
     ['skipped scenaria job', { needs: { scenaria: { result: 'skipped' } } }],
-    ['no stored release', { needs: { scenaria: { outputs: { release: 'false' } } } }],
-    ['no answer about a release', { needs: { scenaria: { outputs: { release: '' } } } }],
+    ['no stored release', { needs: { scenaria_release: { outputs: { release: 'false' } } } }],
+    ['no answer about a release', { needs: { scenaria_release: { outputs: { release: '' } } } }],
     ['failed recovery job', { needs: { scenaria_recovery: { result: 'failure' } } }],
     ['cancelled recovery job', { needs: { scenaria_recovery: { result: 'cancelled' } } }],
     ['skipped recovery job', { needs: { scenaria_recovery: { result: 'skipped' } } }],
@@ -217,6 +228,11 @@ test('deploy_scenaria workflow guard allows only enabled main pushes on octadeci
   for (const [label, overrides] of denied) {
     assert.equal(evaluateDeployGuard(overrides, workflow), false, `expected skip for ${label}`);
   }
+  for (const job of ['scenaria_build', 'scenaria_browser', 'scenaria_release'] as const) {
+    for (const result of ['failure', 'cancelled', 'skipped', '']) {
+      assert.equal(evaluateDeployGuard({ needs: { [job]: { result } } }, workflow), false, `${job}: ${result}`);
+    }
+  }
 });
 
 test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type comparisons, and extra operators', () => {
@@ -226,7 +242,8 @@ test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type com
     "      github.repository == 'octadecimal/slotbench' &&",
     "      github.event_name == 'push' && github.ref == 'refs/heads/main' &&",
     "      needs.check.result == 'success' && needs.scenaria.result == 'success' &&",
-    "      needs.scenaria_recovery.result == 'success' && needs.scenaria.outputs.release == 'true' &&",
+    "      needs.scenaria_build.result == 'success' && needs.scenaria_browser.result == 'success' &&",
+    "      needs.scenaria_release.result == 'success' && needs.scenaria_recovery.result == 'success' && needs.scenaria_release.outputs.release == 'true' &&",
     `      vars.${DEPLOY_ENABLED_VAR} == 'true'`,
   ].join('\n');
   const currentIf = `    if: >-\n${body}`;
@@ -260,7 +277,7 @@ test('deploy_scenaria workflow guard rejects weakened YAML forms, mixed-type com
 
 test('deploy_scenaria deploys only the stored artifact of its own run, after it looks for a later live commit', () => {
   const job = readWorkflow().replaceAll('\r\n', '\n').split('\n  deploy_scenaria:\n')[1]!.split(/\n {2}\S/)[0]!;
-  assert.match(job, /^ {4}needs: \[check, scenaria, scenaria_recovery\]$/m);
+  assert.match(job, /^ {4}needs: \[check, scenaria, scenaria_build, scenaria_browser, scenaria_release, scenaria_recovery\]$/m);
   assert.match(job, /^ {4}environment: scenaria-dev$/m);
   assert.match(job, /^ {4}concurrency:\n {6}group: scenaria-dev\n {6}queue: max$/m);
   assert.match(job, /^ {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}\S/m);
@@ -271,5 +288,5 @@ test('deploy_scenaria deploys only the stored artifact of its own run, after it 
   for (const [index, step] of steps.entries()) {
     assert.equal(/^ {8}if: steps\.current\.outputs\.deploy == 'true'$/m.test(step), index > decided, step);
   }
-  assert.match(job, /artifact-ids: \$\{\{ needs\.scenaria\.outputs\.artifact \}\}/);
+  assert.match(job, /artifact-ids: \$\{\{ needs\.scenaria_release\.outputs\.artifact \}\}/);
 });

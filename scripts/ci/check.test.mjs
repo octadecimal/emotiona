@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, skipExceptions } from './check.mjs';
-import { emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
+import { browserShards, checkBrowser, checkJobs, checkPartJobs, partJobs, readRoute, checkScenariaBrowser, scenariaBrowserShards, skipExceptions } from './check.mjs';
+import { browserParts } from './scenaria-browser-parts.mjs';
+import { emotiona, jobNames, jobPurposes, otherProjectsJob, productJobs, scenariaCompanionJobs, workspaceParts, workspaceTasks } from './route-table.mjs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const jobBlock = (name) => {
@@ -14,8 +15,8 @@ const jobBlock = (name) => {
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
 const otherProductJobs = Object.values(productJobs).filter((job) => job !== productJobs[emotiona]);
-const scenaria = ['scenaria', 'scenaria_recovery'];
-const everything = [...rust, 'deploy_checks', ...otherProductJobs, 'scenaria_recovery'];
+const scenaria = ['scenaria', ...scenariaCompanionJobs];
+const everything = [...rust, 'deploy_checks', ...otherProductJobs, ...scenariaCompanionJobs];
 const live = 'a'.repeat(40);
 
 // A valid route that runs these jobs.
@@ -210,7 +211,9 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   assert.deepEqual(inWorkflow.filter((name) => !['hygiene', 'check', 'deploy_dev', 'deploy_scenaria'].includes(name)).sort(), [...jobNames].sort());
   for (const name of jobNames) {
     const job = jobBlock(name);
-    assert.match(job, /^    needs: (?:hygiene|\[hygiene, browser_api\])$/m, name);
+    const dependencies = ['scenaria_browser', 'scenaria_release', 'scenaria_recovery'].includes(name)
+      ? /^    needs: \[hygiene, scenaria_build\]$/m : /^    needs: (?:hygiene|\[hygiene, browser_api\])$/m;
+    assert.match(job, dependencies, name);
     if (name === 'workspace_trusted') {
       assert.match(job, /^    if: >-\n      \$\{\{ fromJSON\(needs\.hygiene\.outputs\.route\)\.jobs\.workspace_trusted &&\n/m);
       for (const condition of ["github.repository == 'octadecimal/slotbench'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'", 'github.ref_protected']) {
@@ -236,7 +239,7 @@ test('ci.yml runs each job of the route when the route says so, and check waits 
   for (const job of [...Object.values(productJobs), otherProjectsJob]) {
     assert.ok(Object.hasOwn(jobPurposes, job), job);
     // The site is a single project, and the workspace job has a list for each part.
-    if (job === 'site' || job === 'workspace') continue;
+    if (job === 'site' || job === 'workspace' || job === 'scenaria') continue;
     assert.match(jobBlock(job), new RegExp(
       `^          PROJECTS: \\$\\{\\{ fromJSON\\(needs\\.hygiene\\.outputs\\.route\\)\\.projects\\.${job} \\}\\}\\n        run: corepack pnpm check --projects="\\$PROJECTS"$`, 'm',
     ));
@@ -319,19 +322,31 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
 
 // apps/scenaria/tests/release-workflow.test.ts checks when it deploys.
 test('ci.yml packages the Scenaria that it tested, and stores a release only for a push that ships it', () => {
-  const steps = jobBlock('scenaria').split(/^      - /m).slice(1);
+  const build = jobBlock('scenaria_build');
+  assert.match(build, /run: corepack pnpm exec nx run scenaria:build/);
+  assert.match(build, /artifact: \$\{\{ steps\.build\.outputs\.artifact-id \}\}/);
+  assert.match(build, /id: build\n        uses: actions\/upload-artifact@[^\n]*\n        with:[\s\S]*?path: apps\/scenaria\/dist\n/);
+  for (const job of ['scenaria_browser', 'scenaria_release', 'scenaria_recovery']) {
+    const consumer = jobBlock(job);
+    assert.match(consumer, /BUILD_ARTIFACT_ID: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n        run: '\[\[ "\$BUILD_ARTIFACT_ID" =~ \^\[1-9\]\[0-9\]\*\$ \]\]'\n      - name: Download the shared Scenaria build/);
+    assert.match(consumer, /artifact-ids: \$\{\{ needs\.scenaria_build\.outputs\.artifact \}\}\n          path: apps\/scenaria\/dist/);
+    assert.doesNotMatch(consumer, /pnpm (?:run )?build|scenaria:build|pnpm check/);
+  }
+  assert.match(jobBlock('scenaria'), /run: corepack pnpm exec nx run-many --targets=format,lint,typecheck,test --parallel=1 --nxBail --projects="\$PROJECTS"/);
+  const release = jobBlock('scenaria_release');
+  const steps = release.split(/^      - /m).slice(1);
   const at = (text) => {
     const found = steps.findIndex((step) => step.includes(text));
     assert.notEqual(found, -1, text);
     return found;
   };
-  const order = ['corepack pnpm check --projects', 'nx run scenaria:e2e', 'test-install.sh', 'package_release.py', 'actions/upload-artifact@'].map(at);
+  const order = ['actions/download-artifact@', 'test-install.sh', 'package_release.py', 'actions/upload-artifact@'].map(at);
   assert.deepEqual(order, order.toSorted((a, b) => a - b));
   assert.equal(steps.filter((step) => /pnpm (?:run )?build|scenaria:build/.test(step)).length, 0, 'nothing builds again after the tests');
   assert.match(steps[at('package_release.py')], /^        if: github\.event_name == 'pull_request' \|\| fromJSON\(needs\.hygiene\.outputs\.route\)\.scenariaRelease$/m);
   assert.match(steps[at('actions/upload-artifact@')], /^        if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && fromJSON\(needs\.hygiene\.outputs\.route\)\.scenariaRelease$/m);
-  assert.match(jobBlock('scenaria'), /^      release: \$\{\{ steps\.upload\.outcome == 'success' && 'true' \|\| 'false' \}\}$/m);
-  for (const job of ['scenaria', 'scenaria_recovery']) assert.doesNotMatch(jobBlock(job), /secrets\.|vars\.|environment:|id-token|continue-on-error/);
+  assert.match(release, /^      release: \$\{\{ steps\.upload\.outcome == 'success' && 'true' \|\| 'false' \}\}$/m);
+  for (const job of scenaria) assert.doesNotMatch(jobBlock(job), /secrets\.|vars\.|environment:|id-token|continue-on-error/);
   // Emotiona's deploy knows nothing about it.
   assert.doesNotMatch(jobBlock('deploy_dev') + jobBlock('release'), /scenaria/i);
 });
@@ -354,24 +369,33 @@ test('ci.yml gives hygiene the live release and the read access to confirm a Rus
 });
 
 test('ci.yml runs, names and verifies exactly the browser shards that the guard expects', () => {
-  const only = (pattern) => {
-    const matches = [...workflow.matchAll(pattern)];
+  const only = (job, pattern) => {
+    const matches = [...jobBlock(job).matchAll(pattern)];
     assert.equal(matches.length, 1, `expected one match for ${pattern} in .github/workflows/ci.yml`);
     return matches[0][1];
   };
-  const shards = Array.from({ length: browserShards }, (_, index) => index + 1);
-  assert.equal(only(/^        shard: \[(.*)\]$/gm), shards.join(', '));
-  assert.equal(only(/^    name: browser \(\$\{\{ matrix\.shard \}\}\/(.*)\)$/gm), String(browserShards));
-  assert.equal(only(/ --shard="\$SHARD\/(.*?)"/g), String(browserShards));
-  assert.equal(
-    only(/check\.mjs" browser studio-inventory\.json (.*)$/gm),
-    shards.map((shard) => `studio-shard-${shard}.json`).join(' '),
-  );
+  for (const [job, count, command, prefix] of [
+    ['browser', browserShards, 'browser', 'studio'],
+    ['scenaria_browser', scenariaBrowserShards, 'scenaria-browser', 'scenaria'],
+  ]) {
+    const shards = Array.from({ length: count }, (_, index) => index + 1);
+    assert.equal(only(job, /^        shard: \[(.*)\]$/gm), shards.join(', '));
+    assert.ok(jobBlock(job).includes(`    name: ${job} (\${{ matrix.shard }}/${count})\n`));
+    if (job === 'browser') {
+      assert.equal(only(job, / --shard="\$SHARD\/(.*?)"/g), String(count));
+    } else {
+      assert.match(jobBlock(job), /--fail-on-flaky-tests --test-list="\$RUNNER_TEMP\/scenaria-parts\/scenaria-part-\$SHARD\.txt"/);
+      assert.match(jobBlock('scenaria_build'), /node scripts\/ci\/scenaria-browser-parts.mjs/);
+    }
+    assert.ok(jobBlock('check').includes(
+      `check.mjs" ${command} ${prefix}-inventory.json ${shards.map((shard) => `${prefix}-shard-${shard}.json`).join(' ')}\n`,
+    ));
+  }
 });
 
 test('ci.yml gives the check job the route, to confirm every part by its name', () => {
   const step = jobBlock('check').split('      - name: Require every part of the workspace and browser jobs\n')[1].split('      - name: ')[0];
-  for (const job of ['workspace', 'workspace_trusted', 'browser']) assert.match(step, new RegExp(`outputs\\.route\\)\\.jobs\\.${job}\\b`));
+  for (const job of ['workspace', 'workspace_trusted', 'browser', 'scenaria_browser']) assert.match(step, new RegExp(`outputs\\.route\\)\\.jobs\\.${job}\\b`));
   assert.match(step, /^          ROUTE: \$\{\{ needs\.hygiene\.outputs\.route \}\}$/m);
   assert.match(step, /jobs\?filter=all&per_page=100" \\\n            \| node scripts\/ci\/check\.mjs part-jobs$/m);
   const names = (jobs, options) => partJobs(routeOf(jobs, options));
@@ -379,6 +403,74 @@ test('ci.yml gives the check job the route, to confirm every part by its name', 
   assert.deepEqual(names(['workspace_trusted']), ['workspace_trusted (rust-apps)', 'workspace_trusted (rust-libs)', 'workspace_trusted (web)']);
   assert.deepEqual(names(studio, { checksRust: false }), ['workspace (web)', ...Array.from({ length: browserShards }, (_, index) => `browser (${index + 1}/${browserShards})`)]);
   assert.deepEqual(names(['site']), []);
+});
+
+test('Scenaria requires a successful latest job for every browser shard', () => {
+  const names = partJobs(routeOf(scenaria));
+  assert.deepEqual(names, Array.from({ length: scenariaBrowserShards }, (_, index) => `scenaria_browser (${index + 1}/${scenariaBrowserShards})`));
+  const jobs = names.map((name) => ({ name, run_attempt: 1, status: 'completed', conclusion: 'success' }));
+  checkPartJobs(jobs, names);
+  assert.throws(() => checkPartJobs(jobs.slice(1), names), /scenaria_browser \(1\/\d\).*missing/);
+  for (const conclusion of ['failure', 'skipped']) {
+    assert.throws(() => checkPartJobs([...jobs, { ...jobs[0], run_attempt: 2, conclusion }], names),
+      new RegExp(`scenaria_browser .*got ${conclusion}`));
+  }
+});
+
+test('Scenaria browser manifests account for every named test once with a passing outcome', () => {
+  const journeys = Array.from({ length: scenariaBrowserShards + 1 }, (_, index) => ({
+    project: 'scenaria', id: `id-${index}`, file: 'tests/browser/tour.spec.ts', title: `journey ${index}`, status: 'passed',
+  }));
+  const listed = journeys.map((entry) => ({ ...entry, status: 'listed' }));
+  const [first, second, ...other] = journeys;
+  const remaining = other.map((journey) => [journey]);
+  checkScenariaBrowser(listed, [first, second], ...remaining);
+  assert.throws(() => checkScenariaBrowser(listed, undefined, ...remaining), /Missing browser shard 1/);
+  assert.throws(() => checkScenariaBrowser(listed, [first], ...remaining), /Missing browser test scenaria:id-1/);
+  assert.throws(() => checkScenariaBrowser(listed, [first, second, other[0]], ...remaining), /Duplicate browser test scenaria:id-2/);
+  assert.throws(() => checkScenariaBrowser(listed, [first, { ...second, title: 'renamed' }], ...remaining), /Unexpected browser test/);
+  for (const status of ['failed', 'skipped', 'not run', 'retried']) {
+    assert.throws(() => checkScenariaBrowser(listed, [first, { ...second, status }], ...remaining),
+      /Browser test did not pass|Unexpected skip/);
+  }
+});
+
+test('Scenaria assigns every inventory entry once, even when it has no measured time', () => {
+  const newTests = Array.from({ length: 12 }, (_, index) => ({
+    file: 'tests/browser/new.spec.ts', id: `new-${index}`, title: `new test ${index}`, titleParts: [`new test ${index}`],
+  }));
+  const title = 'Play all runs every tour in the list, stops for a person, resumes and ends';
+  const playlist = { file: 'tests/browser/tours-arrange.spec.ts', id: 'playlist', title, titleParts: [title] };
+  const inventory = [...newTests, playlist];
+  const parts = browserParts(inventory);
+  assert.deepEqual(parts, browserParts([...inventory].reverse()));
+  const selectors = (entries) => entries.map(({ file, titleParts }) =>
+    `${file.replace('tests/browser/', '')} › ${titleParts.join(' › ')}`).sort();
+  assert.deepEqual(parts[0], selectors([playlist]));
+  assert.deepEqual(parts.flat().sort(), selectors(inventory));
+  const renamed = { ...playlist, id: 'renamed', title: 'new title', titleParts: ['new title'] };
+  assert.deepEqual(browserParts([...newTests, renamed]).flat().sort(),
+    selectors([...newTests, renamed]));
+  assert.throws(() => browserParts([...inventory, playlist]), /duplicate/);
+  for (const titleParts of [[title, 'child'], [title], ['a > b'], ['a › b'], ['a\nb'], ['a\rb']]) {
+    const ambiguous = { ...playlist, id: 'ambiguous', title: titleParts.join(' > '), titleParts };
+    assert.deepEqual(browserParts([...inventory, ambiguous]).flat().sort(),
+      [...selectors(newTests), 'tours-arrange.spec.ts'].sort());
+  }
+  assert.throws(() => browserParts(newTests.map((entry) => ({ ...entry, titleParts: ['same selector'] }))),
+    /selection cannot fill the shards/, 'a collapsed file must not leave empty shards');
+});
+
+test('Scenaria uses only positive finite timing measurements', () => {
+  const inventory = ['a', 'b', 'c'].map((title) => ({
+    file: 'tests/browser/new.spec.ts', id: title, title, titleParts: [title],
+  }));
+  for (const invalid of [NaN, Infinity, -1, 0, '100', null]) {
+    const parts = browserParts(inventory, 3, {
+      'new.spec.ts': { seconds: invalid, slowerTests: { a: invalid, c: 25 } },
+    });
+    assert.deepEqual(parts, [['new.spec.ts › c'], ['new.spec.ts › a'], ['new.spec.ts › b']]);
+  }
 });
 
 test('individual part jobs must have a successful latest result, including after a partial rerun', () => {

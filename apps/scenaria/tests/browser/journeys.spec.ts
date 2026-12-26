@@ -13,6 +13,7 @@ import { symbolImage } from '../../../../libs/scenaria/scene/symbols.ts';
 import { journeyPreview } from '../journey-preview.ts';
 import { ornamentRedesignPrompt, themes } from '../journey-provider.ts';
 import { submitOfflineColor } from './offline-color.ts';
+import { saveScene } from './stored-scene.ts';
 
 type Stack = Awaited<ReturnType<typeof journeyPreview>>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -267,13 +268,13 @@ test('two independent concepts become editable scenes with isolated, preserved r
       }
 
       await button(page, 'Right subject').click();
-      await button(page, 'Hide').click();
+      await saveScene(() => getScene(stack, id), () => button(page, 'Hide').click());
       await saved(page);
       await button(page, 'Left ornament').click();
       const variant = page.getByLabel('Artwork variant');
       const original = await variant.inputValue();
-      await edit(page, 'X', '260');
-      await edit(page, 'Scale X', '2');
+      await saveScene(() => getScene(stack, id), () => edit(page, 'X', '260'));
+      await saveScene(() => getScene(stack, id), () => edit(page, 'Scale X', '2'));
       await saved(page);
       const moved = getScene(stack, id);
       expect(moved.layouts.landscape.placements.left).toMatchObject({ position: { x: 260 }, scaleX: 2 });
@@ -316,7 +317,7 @@ test('two independent concepts become editable scenes with isolated, preserved r
       await expect(button(page, 'Isolated')).toHaveAttribute('aria-pressed', 'true');
       await button(page, 'In scene').click();
       await expect(page.getByRole('separator', { name: 'Compare scenes' })).toBeVisible();
-      await button(page, 'Apply candidate').click();
+      await saveScene(() => getScene(stack, id), () => button(page, 'Apply candidate').click());
       await expect(variant).not.toHaveValue(original);
       await saved(page);
       const corrected = await variant.inputValue();
@@ -335,7 +336,7 @@ test('two independent concepts become editable scenes with isolated, preserved r
       await button(page, 'Generate variant').click();
       await button(page, 'Compare candidate 2').click();
       await expect(page.getByRole('separator', { name: 'Compare scenes' })).toBeVisible();
-      await button(page, 'Apply candidate').click();
+      await saveScene(() => getScene(stack, id), () => button(page, 'Apply candidate').click());
       await expect(variant).not.toHaveValue(corrected);
       await saved(page);
       const afterVariant = getScene(stack, id);
@@ -375,10 +376,10 @@ test('two independent concepts become editable scenes with isolated, preserved r
       expect(Math.abs((cobaltLeft + cobaltRight) / 2 - (safeArea.x + x))).toBeLessThanOrEqual(3);
       expect(Math.abs(cobaltBottom - (safeArea.y + y))).toBeLessThanOrEqual(3);
       expect(changesOutsideGroup).toBe(0);
-      await variant.selectOption(original);
+      await saveScene(() => getScene(stack, id), () => variant.selectOption(original));
       await saved(page);
       expect((await comparePixels(page, stack, getScene(stack, id))).equals(movedPixels)).toBe(true);
-      await variant.selectOption(replacement);
+      await saveScene(() => getScene(stack, id), () => variant.selectOption(replacement));
       await saved(page);
       const persisted = getScene(stack, id);
       const jobLog = stack.db.read(tx => snapshot(tx, id));
@@ -402,7 +403,7 @@ test('two independent concepts become editable scenes with isolated, preserved r
       await reopened.getByRole('button', { name: /^Inspect / }).first().waitFor();
       await button(reopened, 'Right subject').click();
       await expect(button(reopened, 'Show')).toBeVisible();
-      await button(reopened, 'Show').click();
+      await saveScene(() => getScene(stack, project.id), () => button(reopened, 'Show').click());
       await saved(reopened);
       project.scene = getScene(stack, project.id);
       expect(project.scene.layouts.landscape.placements.right!.visible).toBe(true);
@@ -460,7 +461,7 @@ test('provider outage, API restart during work, and browser disconnection preser
       const left = initial.variants.find(item => item.assetId === 'left')!;
       // Keep the unscaled artwork on whole scene pixels for CPU/Pixi parity.
       const colorX = 240 + left.pivot.x % 1;
-      await edit(page, 'X', String(colorX));
+      await saveScene(() => getScene(stack, id), () => edit(page, 'X', String(colorX)));
       await saved(page);
       const beforeColor = getScene(stack, id);
       expect(beforeColor.layouts.landscape.placements.left!.position.x).toBe(colorX);
@@ -474,7 +475,7 @@ test('provider outage, API restart during work, and browser disconnection preser
       await submitOfflineColor(page, colorPrompt);
       await button(page, 'Compare candidate 1').click();
       await expect(page.getByRole('separator', { name: 'Compare scenes' })).toBeVisible();
-      await button(page, 'Apply candidate').click();
+      await saveScene(() => getScene(stack, id), () => button(page, 'Apply candidate').click());
       await expect(variant).not.toHaveValue(originalId);
       await saved(page);
       const recoloredId = await variant.inputValue();

@@ -3,6 +3,7 @@ import type { BuiltScene } from '../../../../libs/scenaria/contracts/index.ts';
 import { openScene } from '../../../../libs/scenaria/revisions/index.ts';
 import { redesignPreview } from '../redesign-preview.ts';
 import { colorPrompt, redesignPrompt } from '../redesign-provider.ts';
+import { saveScene } from './stored-scene.ts';
 
 type Stack = Awaited<ReturnType<typeof redesignPreview>>;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -57,19 +58,20 @@ test('default local routing shows what will run, uses Structure Control for mate
     expect(stack.fake.methods.at(-1)).toBe('ControlNetApplyAdvanced');
     await compare1.click();
     await expect(page.getByRole('region', { name: 'Inspector' }).getByText('Structure Control', { exact: true })).toBeVisible();
-    await button(page, 'Apply candidate').click();
+    await saveScene(() => scene(stack), () => button(page, 'Apply candidate').click());
     await saved(page);
     const applied = scene(stack);
     const materialId = leftVariant(applied);
     expect(materialId).not.toBe(originalId);
 
     // Undo restores Original; reapply and reload persists the Structure Control choice.
-    await button(page, 'Undo').click();
+    await saveScene(() => scene(stack), () => button(page, 'Undo').click());
     await saved(page);
     expect(leftVariant(scene(stack))).toBe(originalId);
     await compare1.click();
-    await button(page, 'Apply candidate').click();
+    await saveScene(() => scene(stack), () => button(page, 'Apply candidate').click());
     await saved(page);
+    expect(leftVariant(scene(stack))).toBe(materialId);
     await page.reload();
     await button(page, 'Left lantern').click();
     await expect(page.getByLabel('Artwork variant')).toHaveValue(materialId);

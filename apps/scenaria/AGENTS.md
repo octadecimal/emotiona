@@ -42,6 +42,10 @@ The app and its libraries are one TypeScript program. Its commands run in
 - `corepack pnpm check --projects=scenaria` runs lint, type checks, unit tests and the build.
 - `corepack pnpm exec nx run scenaria:e2e` runs the browser tests on that build. Install
   their Chromium once with `corepack pnpm exec playwright install --only-shell chromium`.
+- CI balances eight browser parts by duration and gives the full tour playlist its own part.
+  Refresh `scripts/ci/scenaria-browser-times.json` from a green CI run's Playwright logs
+  using seconds, the per-file mean for tests under 12 seconds, and individual times for
+  tests at or above 12 seconds.
 - `node apps/scenaria/tools/check-mockups.mjs` checks the links to Scenaria's mockups, their
   inline resources and their JavaScript syntax. CI runs it for every change, documents
   included. Keep mockups self-contained using synthetic data. Record only
