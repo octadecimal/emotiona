@@ -1,0 +1,94 @@
+{
+  "name": "mechanaria-button-frontend",
+  "version": "0.1.0",
+  "title": "Button",
+  "about": "Announces a press, and can step through the choices of a field.",
+  "settings": {
+    "activeWhile": {
+      "type": "choice",
+      "title": "Can be pressed",
+      "options": ["idle", "always"],
+      "default": "idle"
+    },
+    "lifecycle": {
+      "type": "field",
+      "title": "Follows",
+      "of": "text",
+      "default": "lifecycle"
+    },
+    "step": {
+      "type": "number",
+      "title": "Step",
+      "default": 0,
+      "about": "With 0 it is a plain button. With 1 or -1 a press carries the next or the previous choice."
+    },
+    "choices": {
+      "type": "field",
+      "title": "Choices",
+      "of": "data",
+      "default": "rules.betLevels"
+    },
+    "choice": {
+      "type": "field",
+      "title": "Current choice",
+      "of": "money",
+      "default": "chosen.bet"
+    }
+  },
+  "events": {
+    "enabled": {},
+    "disabled": {},
+    "pressed": {
+      "with": {
+        "choice": {
+          "type": "money",
+          "optional": true
+        }
+      }
+    }
+  },
+  "triggers": {
+    "enable": {
+      "finishes": "enabled"
+    },
+    "disable": {
+      "finishes": "disabled"
+    }
+  },
+  "reads": {
+    "isEnabled": {
+      "gives": "boolean"
+    }
+  },
+  "references": {
+    "root": {
+      "kind": "element",
+      "title": "Button"
+    },
+    "face": {
+      "kind": "element",
+      "title": "Face",
+      "part": "face"
+    },
+    "press": {
+      "kind": "sound",
+      "title": "It is pressed"
+    }
+  },
+  "fields": {
+    "chosen.bet": {
+      "type": "money",
+      "about": "The bet of the next round.",
+      "start": "0"
+    }
+  },
+  "template": {
+    "sounds": {
+      "press": {
+        "title": "Button click",
+        "kind": "effect",
+        "file": "sounds/button-click.wav"
+      }
+    }
+  }
+}

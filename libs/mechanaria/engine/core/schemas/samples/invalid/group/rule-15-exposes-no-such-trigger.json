@@ -1,0 +1,27 @@
+{
+  "fails": {
+    "rule": 15,
+    "at": "exposes/triggers/spin"
+  },
+  "why": "Counter has no trigger `spin`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "counter": {
+        "library": "mechanaria-counter-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "exposes": {
+      "triggers": {
+        "spin": {
+          "child": "counter",
+          "trigger": "spin"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+    "about": { "type": "string", "minLength": 1 },
+    "triggers": {
+      "default": {},
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "about": { "type": "string" },
+          "with": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": { "$ref": "#/$defs/ValueType" },
+                "about": { "type": "string" },
+                "optional": { "default": false, "type": "boolean" }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          },
+          "finishes": {
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]*$",
+            "description": "The event that means it finished."
+          }
+        },
+        "required": ["finishes"],
+        "additionalProperties": false
+      }
+    },
+    "events": {
+      "default": {},
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "about": { "type": "string" },
+          "with": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": { "$ref": "#/$defs/ValueType" },
+                "about": { "type": "string" },
+                "optional": { "default": false, "type": "boolean" }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "reads": {
+      "default": {},
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "about": { "type": "string" },
+          "with": {
+            "default": {},
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "type": { "$ref": "#/$defs/ValueType" },
+                "about": { "type": "string" },
+                "optional": { "default": false, "type": "boolean" }
+              },
+              "required": ["type"],
+              "additionalProperties": false
+            }
+          },
+          "gives": { "$ref": "#/$defs/ValueType" }
+        },
+        "required": ["gives"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["name", "about"],
+  "additionalProperties": false,
+  "title": "System descriptor",
+  "$defs": {
+    "ValueType": {
+      "type": "string",
+      "enum": [
+        "boolean",
+        "number",
+        "text",
+        "money",
+        "data",
+        "scene",
+        "element",
+        "sound"
+      ],
+      "description": "`money` is a string of digits, in whole minor units. `data` is any JSON, such as a grid. `scene` and `sound` are ids. `element` is a scene id and an element id, as in `{ scene, element }`."
+    }
+  }
+}

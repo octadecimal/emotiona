@@ -1,0 +1,10 @@
+{
+  "name": "clock",
+  "about": "Tells the time. Orchestrations wait with a block instead.",
+  "reads": {
+    "now": {
+      "about": "Milliseconds since the start of 1970.",
+      "gives": "number"
+    }
+  }
+}

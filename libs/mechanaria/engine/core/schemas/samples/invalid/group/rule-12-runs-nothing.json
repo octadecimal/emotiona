@@ -1,0 +1,27 @@
+{
+  "fails": {
+    "rule": 12,
+    "at": "orchestrations/probe/do/0/orchestration"
+  },
+  "why": "The group has no orchestration `clear`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "run",
+            "orchestration": "clear"
+          }
+        ]
+      }
+    }
+  }
+}

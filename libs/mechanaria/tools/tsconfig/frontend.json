@@ -1,0 +1,4 @@
+{
+  "extends": "./shared.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"] }
+}

@@ -1,0 +1,30 @@
+{
+  "fails": {
+    "rule": 10,
+    "at": "orchestrations/probe/do/0/field"
+  },
+  "why": "Only the engine sets `shown.win`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "set",
+            "field": "shown.win",
+            "to": {
+              "value": "0"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

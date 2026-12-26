@@ -1,0 +1,40 @@
+{
+  "fails": {
+    "rule": 18,
+    "at": "frontend/children/reels/references/stopSound/sound"
+  },
+  "why": "The bank has no `thud`.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {
+      "children": {
+        "reels": {
+          "library": "mechanaria-reels-frontend",
+          "version": "0.1.0",
+          "references": {
+            "stopSound": {
+              "sound": "thud"
+            }
+          }
+        }
+      }
+    },
+    "backend": {}
+  }
+}

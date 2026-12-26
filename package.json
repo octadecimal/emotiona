@@ -12,7 +12,8 @@
     "check:affected": "nx affected --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {
-    "nx": "24.1.1"
+    "nx": "24.1.1",
+    "vite": "8.4.2"
   },
   "dependencies": {
     "jose": "6.3.1"

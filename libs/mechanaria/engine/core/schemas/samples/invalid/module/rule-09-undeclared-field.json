@@ -1,0 +1,21 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "settings/shows/default"
+  },
+  "why": "Nothing declares `shown.lives`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "settings": {
+      "shows": {
+        "type": "field",
+        "title": "Shows",
+        "of": "number",
+        "default": "shown.lives"
+      }
+    }
+  }
+}

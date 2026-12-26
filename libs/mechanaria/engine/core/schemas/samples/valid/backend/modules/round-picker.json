@@ -1,0 +1,29 @@
+{
+  "name": "mechanaria-round-picker-backend",
+  "version": "0.1.0",
+  "title": "Round picker",
+  "about": "Picks one recorded round from the math package.",
+  "triggers": {
+    "pick": {
+      "finishes": "picked"
+    }
+  },
+  "events": {
+    "picked": {
+      "with": {
+        "outcome": {
+          "type": "text",
+          "about": "One of done and failed."
+        },
+        "round": {
+          "type": "data",
+          "optional": true
+        },
+        "win": {
+          "type": "money",
+          "optional": true
+        }
+      }
+    }
+  }
+}

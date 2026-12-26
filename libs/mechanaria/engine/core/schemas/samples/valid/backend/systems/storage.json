@@ -1,0 +1,22 @@
+{
+  "name": "storage",
+  "about": "Keeps records. A record is never changed.",
+  "triggers": {
+    "append": {
+      "with": {
+        "record": {
+          "type": "data"
+        }
+      },
+      "finishes": "appended"
+    }
+  },
+  "events": {
+    "appended": {}
+  },
+  "reads": {
+    "records": {
+      "gives": "data"
+    }
+  }
+}

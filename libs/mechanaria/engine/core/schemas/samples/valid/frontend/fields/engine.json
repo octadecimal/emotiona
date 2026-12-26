@@ -1,0 +1,66 @@
+{
+  "lifecycle": {
+    "type": "text",
+    "about": "One of loading, idle, waiting and presenting.",
+    "start": "loading"
+  },
+  "session.currency": {
+    "type": "text",
+    "start": ""
+  },
+  "session.language": {
+    "type": "text",
+    "start": ""
+  },
+  "rules.betLevels": {
+    "type": "data",
+    "about": "The bets the session allows, lowest first.",
+    "start": []
+  },
+  "rules.minimumSpinMs": {
+    "type": "number",
+    "start": 0
+  },
+  "rules.autoplay": {
+    "type": "boolean",
+    "start": false
+  },
+  "rules.turbo": {
+    "type": "boolean",
+    "start": false
+  },
+  "settled.bet": {
+    "type": "money",
+    "start": "0"
+  },
+  "settled.balance": {
+    "type": "money",
+    "start": "0"
+  },
+  "settled.win": {
+    "type": "money",
+    "start": "0"
+  },
+  "shown.bet": {
+    "type": "money",
+    "start": "0"
+  },
+  "shown.balance": {
+    "type": "money",
+    "start": "0"
+  },
+  "shown.win": {
+    "type": "money",
+    "start": "0"
+  },
+  "round.events": {
+    "type": "data",
+    "about": "Every event of the recorded round.",
+    "start": []
+  },
+  "round.cursor": {
+    "type": "number",
+    "about": "How many of its events have been shown.",
+    "start": 0
+  }
+}

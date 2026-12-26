@@ -1,0 +1,22 @@
+{
+  "fails": {
+    "rule": 4,
+    "at": "template/sounds/tick"
+  },
+  "why": "The module has no sound reference `tick`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "template": {
+      "sounds": {
+        "tick": {
+          "title": "Tick",
+          "kind": "effect",
+          "file": "tick.wav"
+        }
+      }
+    }
+  }
+}

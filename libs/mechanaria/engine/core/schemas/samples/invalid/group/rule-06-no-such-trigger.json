@@ -1,0 +1,34 @@
+{
+  "fails": {
+    "rule": 6,
+    "at": "orchestrations/probe/do/0/trigger"
+  },
+  "why": "Reels has no trigger `explode`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reels": {
+        "library": "mechanaria-reels-frontend",
+        "version": "0.1.0"
+      }
+    },
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "call",
+            "target": "reels",
+            "trigger": "explode"
+          }
+        ]
+      }
+    }
+  }
+}

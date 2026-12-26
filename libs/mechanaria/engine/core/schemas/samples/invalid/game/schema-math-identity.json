@@ -1,0 +1,28 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "math/identity"
+  },
+  "why": "The math identity is the 64 digits of a SHA-256.",
+  "document": {
+    "schemaVersion": 1,
+    "title": "Probe",
+    "math": {
+      "identity": "pocket-lines"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {},
+    "backend": {}
+  }
+}

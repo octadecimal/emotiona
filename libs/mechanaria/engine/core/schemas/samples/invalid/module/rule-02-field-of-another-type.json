@@ -1,0 +1,21 @@
+{
+  "fails": {
+    "rule": 2,
+    "at": "settings/shows/default"
+  },
+  "why": "The setting asks for money, and `lifecycle` is text.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "settings": {
+      "shows": {
+        "type": "field",
+        "title": "Shows",
+        "of": "money",
+        "default": "lifecycle"
+      }
+    }
+  }
+}

@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "title": "Every part",
+  "math": {
+    "identity": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "scenes": {
+    "day": {
+      "revision": "7",
+      "plays": ["waves"]
+    },
+    "night": {
+      "revision": "3"
+    }
+  },
+  "stage": ["day"],
+  "sounds": {
+    "waves": {
+      "title": "Waves",
+      "kind": "ambience",
+      "loops": true
+    },
+    "chime": {
+      "title": "Chime",
+      "kind": "effect"
+    }
+  },
+  "text": {
+    "en": {
+      "spins": "Free spins"
+    },
+    "pt-BR": {
+      "spins": "Rodadas grátis"
+    }
+  },
+  "frontend": {
+    "fields": {
+      "shown.mode": {
+        "type": "text",
+        "start": "base"
+      }
+    },
+    "children": {
+      "reelSet": {
+        "library": "mechanaria-reel-set-frontend",
+        "version": "0.1.0",
+        "orchestrations": {
+          "spin": {
+            "title": "Spin with a chime",
+            "on": {
+              "round": "spin-started"
+            },
+            "do": [
+              {
+                "block": "together",
+                "do": [
+                  {
+                    "block": "call",
+                    "target": "reels",
+                    "trigger": "spin"
+                  },
+                  {
+                    "block": "call",
+                    "target": "audio",
+                    "trigger": "play",
+                    "with": {
+                      "sound": {
+                        "value": "chime"
+                      }
+                    },
+                    "wait": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "winPresentation": {
+        "library": "mechanaria-win-presentation-frontend",
+        "version": "0.1.0",
+        "settings": {
+          "timeForEachWin": 300,
+          "counter.countUpTime": 800
+        }
+      },
+      "intro": {
+        "title": "Feature intro",
+        "group": {
+          "children": {
+            "spins": {
+              "library": "mechanaria-label-frontend",
+              "version": "0.1.0",
+              "settings": {
+                "word": "spins"
+              }
+            }
+          },
+          "triggers": {
+            "play": {
+              "about": "Shows the card, then takes it away.",
+              "with": {
+                "spins": {
+                  "type": "number"
+                }
+              },
+              "finishes": "played"
+            }
+          },
+          "fields": {
+            "intro.spins": {
+              "type": "number",
+              "start": 0
+            }
+          },
+          "orchestrations": {
+            "play": {
+              "title": "Play the intro",
+              "on": {
+                "trigger": "play"
+              },
+              "do": [
+                {
+                  "block": "set",
+                  "field": "intro.spins",
+                  "to": {
+                    "from": "event.spins"
+                  }
+                },
+                {
+                  "block": "wait-for-time",
+                  "ms": 1600
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "orchestrations": {
+      "showWins": {
+        "title": "Show the wins until a press",
+        "on": {
+          "round": "wins-evaluated",
+          "claims": ["award-applied"]
+        },
+        "phase": "after",
+        "do": [
+          {
+            "block": "first-of",
+            "do": [
+              {
+                "block": "for-each",
+                "item": "award",
+                "in": {
+                  "from": "claimed"
+                },
+                "do": [
+                  {
+                    "block": "call",
+                    "target": "winPresentation.counter",
+                    "trigger": "countTo",
+                    "with": {
+                      "amount": {
+                        "from": "award.runningTotal"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "block": "wait-for-event",
+                "target": "input",
+                "event": "skipPressed"
+              }
+            ]
+          },
+          {
+            "block": "call",
+            "target": "winPresentation",
+            "trigger": "clear"
+          }
+        ]
+      },
+      "enterFeature": {
+        "title": "Enter the feature",
+        "on": {
+          "round": "feature-entered"
+        },
+        "do": [
+          {
+            "block": "call",
+            "target": "stage",
+            "trigger": "bringOn",
+            "with": {
+              "scene": {
+                "value": "night"
+              },
+              "position": {
+                "value": 1
+              }
+            },
+            "wait": false
+          },
+          {
+            "block": "together",
+            "do": [
+              {
+                "block": "call",
+                "target": "intro",
+                "trigger": "play",
+                "with": {
+                  "spins": {
+                    "from": "event.payload.spins"
+                  }
+                }
+              },
+              {
+                "block": "sequence",
+                "do": [
+                  {
+                    "block": "call",
+                    "target": "stage",
+                    "trigger": "takeOff",
+                    "with": {
+                      "scene": {
+                        "value": "day"
+                      }
+                    }
+                  },
+                  {
+                    "block": "set",
+                    "field": "shown.mode",
+                    "to": {
+                      "value": "free-spins"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "holdWhileAway": {
+        "title": "Hold while disconnected",
+        "on": {
+          "target": "network",
+          "event": "disconnected"
+        },
+        "do": [
+          {
+            "block": "call",
+            "target": "input",
+            "trigger": "disable"
+          },
+          {
+            "block": "wait-for-event",
+            "target": "network",
+            "event": "reconnected"
+          },
+          {
+            "block": "call",
+            "target": "input",
+            "trigger": "enable"
+          }
+        ]
+      }
+    }
+  },
+  "backend": {}
+}

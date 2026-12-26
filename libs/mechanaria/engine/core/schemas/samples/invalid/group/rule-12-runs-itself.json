@@ -1,0 +1,36 @@
+{
+  "fails": {
+    "rule": 12,
+    "at": "orchestrations/clear"
+  },
+  "why": "It would never end.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "clear": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "together",
+            "do": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              },
+              {
+                "block": "run",
+                "orchestration": "clear"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

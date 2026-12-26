@@ -1,0 +1,58 @@
+# Schemas, samples and rules
+
+The JSON Schema files here are written from the Zod schemas in `src/contract` and `src/document`. Another language can check the same documents with these files, the rules below and the samples.
+
+| Schema                       | Describes                           |
+| ---------------------------- | ----------------------------------- |
+| [module](module.schema.json) | A module's `descriptor.json`        |
+| [system](system.schema.json) | What a system offers orchestrations |
+| [group](group.schema.json)   | A library group's `group.json`      |
+| [game](game.schema.json)     | A game document                     |
+
+## Rules
+
+A JSON Schema cannot express these. Each has at least one sample in `samples/invalid`, named after its number.
+
+1. The event that finishes a trigger is one of the events that the module or system publishes.
+2. A value fits its type. This covers a setting, the start of a field, a fixed value that a block passes or sets, and the field that a setting follows. A block keeps what an event carries only in a `data` field.
+3. A reference to a scene element names the part under `root` that it takes by default. `root` names none, and it is there when any other element is.
+4. A placeholder sound fills a sound reference of its module.
+5. A name means one thing. A child is not called `self` and has no system's name. The item of a `for-each` is not called `event` or `claimed`, and has neither an outer item's name nor the first word of a field. No field is called `event` or `claimed`, or starts with either word.
+6. A target, a trigger and an event exist, and the orchestration can reach them. It reaches the children and the triggers of its own group, whatever those children expose, and the systems of its side.
+7. A call passes every parameter that the trigger needs, and no other.
+8. A call that keeps what the finishing event carries also waits for it.
+9. A field that is read, set or followed is declared by the engine, the game, a group or a module. A path starts with such a field, `event`, `claimed` or an item. `claimed` needs a `claims` list. A path goes on below a field or a parameter only inside `data`, or to the `scene` or `element` of an element. An orchestration that a `run` block names reads only what the caller's `event` carries, and never `claimed`. This goes on through every `run` that it leads to.
+10. Blocks never set a field that the engine declares.
+11. There is one model. A field that is declared twice has the same type and start both times, whatever the order of names in the start, and is never one of the engine's.
+12. Nothing leads back to itself. A `run` block names an orchestration of the same group, and its chain never returns to where it began. Neither does a chain of library groups that link to each other.
+13. A link names a library of its side's registry, at the version that is registered.
+14. A link changes only what exists: a setting that the library shows, a reference of the right kind, and an orchestration of the group itself. It sets each setting once, also when the library shows one under two names.
+15. A group exposes only what its children have. Each trigger and event it shows has a name of its own, and it names an event of a child once. Exposing a trigger also exposes the event that finishes it, under the name the group gives that event or else its own.
+16. An orchestration of the group answers each of the group's own triggers.
+17. The orchestrations of a locked group cannot be replaced.
+18. The scenes, elements and sounds that a game names are in its document. This covers a reference, a call, a block that sets a field, and the start of a field, also inside a linked library group. The references that a library group sets itself are left out, because a link can replace them. They count once the graph has followed every link.
+
+## Where a problem is
+
+A library group is checked again in every document that links to it, because only the document has the scenes, the sounds and the other libraries. The document holds no more of the library than its link, so a problem inside is reported at the outermost link's `library`. The message says where inside.
+
+`check` refuses a key called `__proto__` at any depth, also in `data`, because JavaScript loses it. The JSON Schema refuses it too, by a pattern. A Zod schema that parses by itself drops the key without a word, so outside input always goes through `check`.
+
+`check` also refuses a list or an object that is 200 or more steps down in the document. The JSON Schema does not say this.
+
+## What an orchestration reads
+
+- A condition reads the model and what started the orchestration, which is `event`, `claimed` and the items of the loops around it. It never asks a module.
+- `run` passes `event` on to the orchestration that it names. It does not pass `claimed` or items.
+
+## Samples
+
+- `samples/valid` holds draft descriptors of the systems, modules and groups of the first library, by side, and two games. `pocket-lines` uses the drafts as the demo will. `every-part` uses the parts of the format that the demo does not.
+- The drafts are not the final names. The slice that builds a library replaces its draft with the real descriptor. `fields/engine.json` stands in for the model fields of the engine until the wire contract declares them.
+- `samples/invalid/<schema>` holds documents that fail for one reason. `fails` gives the rule, or `schema`, and where. `why` gives the reason in words. The group and module samples are checked with the valid samples of their side.
+
+After a change to a schema, run this in `libs/mechanaria/engine/core` to write the files again, and commit them:
+
+```sh
+corepack pnpm exec vitest run --update
+```

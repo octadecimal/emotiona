@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 5,
+    "at": "children/audio"
+  },
+  "why": "In an orchestration `audio` is the system.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "audio": {
+        "library": "mechanaria-counter-frontend",
+        "version": "0.1.0"
+      }
+    }
+  }
+}

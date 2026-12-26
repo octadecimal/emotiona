@@ -1,0 +1,59 @@
+# Mechanaria libraries
+
+Mechanaria is the slot game engine. Its design is in the [engine plan](../../docs/plans/mechanaria-engine.md), and the numbers below are that plan's decisions. The [schemas, samples and rules](engine/core/schemas/RULES.md) describe a module and a game.
+
+## Where code goes
+
+| Folder | Holds | May import |
+| --- | --- | --- |
+| `engine/core` | The contract, the game document, the runtime, and each system's contract and stand-in | No other library |
+| `engine/<side>` | The systems of one side | The core |
+| `modules/<name>/<side>` | One module | The core, and `product:shared` libraries |
+| `groups/<name>/<side>` | One library group, as data | The core and modules |
+| `games/<name>` | One game, as data | The core |
+| `apps/mechanaria/<client or server>` | The apps. Each has one file that lists the libraries it registers | Everything above, and `product:shared` libraries |
+| `tools` | The shared settings, the boundaries and the layout check | No other library |
+
+- A side is `frontend` or `backend`, and neither imports the other. Two halves of one feature are two libraries that meet only in wire messages.
+- Only `engine/frontend` imports `pixi.js`. No frontend file imports `@emotiona/consumer`, except a test.
+- The core uses no browser and no Node API. Its tests may use Node.
+- A test ends in `.test.ts`, and its helpers in `.test-support.ts`. No other file imports either.
+- `import()` takes a plain string, so that lint can check it.
+- A folder's path gives the library's name and tags. [libraries.ts](tools/src/libraries.ts) is the one table of names, tags and imports.
+
+## Making a library
+
+Run the command from the repository root, install, and commit the library with its entry in `pnpm-lock.yaml`:
+
+```sh
+node libs/mechanaria/tools/src/new-library.ts module reels frontend
+corepack pnpm install
+corepack pnpm exec nx run-many --projects=mechanaria-reels-frontend,mechanaria-tools --targets=format,lint,typecheck,test
+corepack pnpm exec nx run mechanaria-tools:layout
+```
+
+- The command also makes a `group`, a `game`, the `systems` of a side and an `app`. Run it without arguments to see each form.
+- Do not change the settings files it writes. The layout check compares them. Change them in `tools` for every library at once.
+- A library keeps its version in `package.json` and in its `descriptor.json` or `group.json`. Both are the same.
+- Add a library to its app's registry file. The workspace file needs no edit.
+
+A system has a folder in `engine/core/src/systems` with its contract and its stand-in for tests. The clock is at `systems/clock`, and the others are at `systems/<side>/<name>`. The system itself is in `engine/<side>/src/systems/<name>`. A folder's `index.ts` is its import path, as in `mechanaria-engine-core/systems/clock`. There is no shared entry file to edit.
+
+## Rules for code
+
+- Modules never call or import each other. Orchestrations and the model connect them (5).
+- A module reads the model and subscribes to it. Only orchestrations and the engine write to it (25a).
+- Settled and shown values are separate fields, and are equal when a round ends (25b).
+- `snap()` draws from the model at once and cuts every running trigger short. It works at any moment (25c).
+- Every trigger names the event that means it finished. `createRunning` announces it when the trigger's function is done (25d).
+- The scene owns depth and rest positions. A module moves things relative to rest, and never sets depth (25e).
+- The default orchestrations of a module are in its descriptor, and are copied when it is added (25f).
+- Backend groups are locked. Their settings are open (25g).
+- What crosses between the apps is plain JSON with a schema (25h).
+- Show nothing with a meaning in the game that the math did not record (25i).
+- Wallet calls carry ids that are safe to repeat. Records are only added (25j).
+- Trying again belongs in the module that calls out. Its trigger finishes when there is an answer, so an orchestration needs no loop for it.
+- A module waits with the clock system, never with a timer of the platform, so that tests control time.
+- A module names elements and sounds by its references, never a file or another module's element. A reference that is not set is skipped.
+- A look that code draws is listed in `drawnByCode`.
+- Money is a string of digits in whole minor units. A setting that holds money has the type `money`.

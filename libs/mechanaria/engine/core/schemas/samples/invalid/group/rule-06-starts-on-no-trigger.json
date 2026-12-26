@@ -1,0 +1,27 @@
+{
+  "fails": {
+    "rule": 6,
+    "at": "orchestrations/probe/on/trigger"
+  },
+  "why": "The group has no trigger `clear`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "trigger": "clear"
+        },
+        "do": [
+          {
+            "block": "wait-for-time",
+            "ms": 1
+          }
+        ]
+      }
+    }
+  }
+}

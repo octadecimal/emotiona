@@ -1,0 +1,18 @@
+{
+  "name": "input",
+  "about": "Presses that belong to no one module, such as Space.",
+  "triggers": {
+    "enable": {
+      "finishes": "enabled"
+    },
+    "disable": {
+      "finishes": "disabled"
+    }
+  },
+  "events": {
+    "enabled": {},
+    "disabled": {},
+    "spinPressed": {},
+    "skipPressed": {}
+  }
+}

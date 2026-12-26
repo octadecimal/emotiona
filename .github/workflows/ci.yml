@@ -267,6 +267,31 @@ jobs:
         timeout-minutes: 5
         run: corepack pnpm exec nx run site:e2e
 
+  # The Mechanaria engine: the affected libraries and apps, and the layout of all of them.
+  mechanaria:
+    needs: hygiene
+    if: fromJSON(needs.hygiene.outputs.route).jobs.mechanaria
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Corepack
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Check the layout of every library
+        run: corepack pnpm exec nx run mechanaria-tools:layout
+      - name: Check and build the affected projects
+        env:
+          PROJECTS: ${{ fromJSON(needs.hygiene.outputs.route).projects.mechanaria }}
+        run: corepack pnpm check --projects="$PROJECTS"
+
   # Every affected project whose product has no job of its own, and shared libraries.
   # scripts/ci/route-table.mjs says how to give a product its own job.
   other_projects:
@@ -400,7 +425,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview, site, other_projects]
+    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview, site, mechanaria, other_projects]
     if: always()
     runs-on: ubuntu-latest
     permissions:

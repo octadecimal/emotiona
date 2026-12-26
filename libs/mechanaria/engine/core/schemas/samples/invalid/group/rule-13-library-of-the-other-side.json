@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 13,
+    "at": "children/wallet/library"
+  },
+  "why": "A frontend registry has no backend library.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "wallet": {
+        "library": "mechanaria-wallet-backend",
+        "version": "0.1.0"
+      }
+    }
+  }
+}

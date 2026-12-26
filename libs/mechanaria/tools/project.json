@@ -1,0 +1,62 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "mechanaria-tools",
+  "tags": ["product:mechanaria", "type:tools", "side:shared"],
+  "namedInputs": {
+    "library": [
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.nvmrc",
+      "{workspaceRoot}/.github/workflows/ci.yml",
+      {
+        "runtime": "node -v"
+      }
+    ]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "typecheck": {
+      "command": "tsc && tsc --project tsconfig.src.json",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["library", "^library"],
+      "outputs": [],
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "dependsOn": ["layout"]
+    },
+    "layout": {
+      "command": "node src/check-layout.ts",
+      "cache": false,
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

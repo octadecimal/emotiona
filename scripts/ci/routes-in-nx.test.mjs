@@ -7,6 +7,8 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { libraryAt } from '../../libs/mechanaria/tools/src/libraries.ts';
+import { libraryFiles } from '../../libs/mechanaria/tools/src/library-files.ts';
 import { checkJobs } from './check.mjs';
 import { decideRoute, nxIn } from './route.mjs';
 import { jobNames } from './route-table.mjs';
@@ -49,7 +51,7 @@ async function routeFor({ changes, event = 'pull_request', reshapes = false, unk
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
   }
-  git(cwd, 'add', '-A', '--', ...Object.keys(changes));
+  git(cwd, 'add', '-A', '--', ...Object.keys(changes).filter((path) => !path.includes('/node_modules/')));
   const tree = git(cwd, 'write-tree');
   const head = git(cwd, 'commit-tree', tree, '-p', base, '-m', 'change');
   const sha = event === 'push' ? head : git(cwd, 'commit-tree', tree, '-p', base, '-p', head, '-m', 'merge');
@@ -76,12 +78,41 @@ const updatePackage = (name) => (lockfile) => {
   assert.equal(lockfile.match(entry)?.length, 1, `expected one version of ${name} in pnpm-lock.yaml`);
   return lockfile.replace(entry, (_, start, first) => start + (first === 'A' ? 'B' : 'A'));
 };
+// A library as Mechanaria's command makes it, with what an install adds to the lockfile.
+// ownPackage is a package that no other project uses.
+function newLibrary(folder, ownPackage) {
+  const files = Object.fromEntries(Object.entries(libraryFiles(libraryAt(folder))).map(([path, content]) => [`${folder}/${path}`, content]));
+  const manifest = JSON.parse(files[`${folder}/package.json`]);
+  if (ownPackage) {
+    manifest.dependencies[ownPackage] = '1.0.0';
+    // Nx looks up the installed package, as it is in the hygiene job. Git leaves it out.
+    files[`${folder}/node_modules/${ownPackage}/package.json`] = JSON.stringify({ name: ownPackage, version: '1.0.0' });
+  }
+  return {
+    ...files,
+    [`${folder}/package.json`]: JSON.stringify(manifest),
+    'pnpm-lock.yaml': (text) => {
+      const lockfile = text.replaceAll('\r\n', '\n');
+      const [, game] = /^  libs\/mechanaria\/games\/pocket-lines:\n    dependencies:\n((?: {4}.*\n)+)/m.exec(lockfile);
+      const own = ownPackage ? `      ${ownPackage}:\n        specifier: 1.0.0\n        version: 1.0.0\n` : '';
+      const added = { importers: `  ${folder}:\n    dependencies:\n${own}${game.replaceAll('link:../../', 'link:../../../')}\n` };
+      if (ownPackage) {
+        added.packages = `  ${ownPackage}@1.0.0:\n    resolution: {integrity: sha512-${'A'.repeat(86)}==}\n\n`;
+        added.snapshots = `  ${ownPackage}@1.0.0: {}\n\n`;
+      }
+      // The first of the file's two documents is about pnpm itself.
+      const start = lockfile.lastIndexOf('\n---\n');
+      return lockfile.slice(0, start) + lockfile.slice(start).replace(/^(\w+):\n\n/gm, (heading, name) => heading + (added[name] ?? ''));
+    },
+  };
+}
 const project = (name, ...tags) => ({ [`apps/${name}/project.json`]: JSON.stringify({ name, tags }) });
 
 const site = ['site'];
+const mechanaria = ['mechanaria'];
 const studio = ['workspace', 'browser_api', 'browser', 'release_studio_preview'];
 const rust = ['workspace', 'browser_api', 'browser', 'release'];
-const everything = ['site', ...rust, 'deploy_checks'];
+const everything = ['site', 'mechanaria', ...rust, 'deploy_checks'];
 const studioSource = 'apps/emotiona/studio/src/main.tsx';
 const consumerSource = 'libs/emotiona/consumer/src/index.ts';
 
@@ -114,6 +145,20 @@ const cases = {
     changes: { 'apps/emotiona/chat-worker/src/main.rs': edit }, runs: ['workspace'], checks: { workspace: 'emotiona-chat-worker' }, rust: true,
   },
   'the chat scripts': { changes: { 'scripts/chat/send.ts': edit }, runs: ['workspace'], checks: { workspace: 'chat-scripts' }, rust: false },
+  'a Mechanaria library': {
+    changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit },
+    runs: mechanaria, checks: { mechanaria: 'mechanaria-engine-core,mechanaria-pocket-lines' },
+  },
+  "Mechanaria's tools": {
+    changes: { 'libs/mechanaria/tools/src/eslint.ts': edit },
+    runs: mechanaria, checks: { mechanaria: 'mechanaria-engine-core,mechanaria-pocket-lines,mechanaria-tools' },
+  },
+  'a new Mechanaria library with a package of its own': {
+    changes: newLibrary('libs/mechanaria/modules/reels/frontend', 'only-reels-use-this'),
+    reshapes: true, runs: mechanaria, checks: { mechanaria: 'mechanaria-reels-frontend' },
+  },
+  // Nx compares the packages in the lockfile. An entry without a new one says nothing to it.
+  'a new Mechanaria library without a new package': { changes: newLibrary('libs/mechanaria/modules/reels/frontend'), reshapes: true, runs: everything },
   'deploy scripts': { changes: { 'deploy/ci/deploy.sh': edit }, runs: ['deploy_checks'] },
   'release scripts': { changes: { 'scripts/release/build.sh': edit }, runs: ['release'] },
   'a workflow': { changes: { '.github/workflows/promote.yml': edit }, runs: everything },
@@ -123,7 +168,7 @@ const cases = {
   'pnpm-workspace.yaml': { changes: { 'pnpm-workspace.yaml': edit }, runs: everything },
   '.nvmrc': { changes: { '.nvmrc': edit }, runs: everything },
   'a path no row covers': { changes: { 'new-area/file.txt': 'new\n', [studioSource]: edit }, runs: everything },
-  'a lockfile change that affects no project': { changes: { 'pnpm-lock.yaml': updatePackage('nx') }, runs: everything },
+  'a lockfile change that affects no project': { changes: { 'pnpm-lock.yaml': updatePackage('jose') }, runs: everything },
 
   // Several rows run all of their jobs.
   'the site and a document of Studio': { changes: { 'apps/site/src/index.ts': edit, 'apps/emotiona/studio/README.md': '# Studio\n' }, runs: site },
@@ -131,7 +176,7 @@ const cases = {
     changes: { 'apps/site/src/index.ts': edit, [studioSource]: edit, 'deploy/ci/deploy.sh': edit }, runs: ['site', ...studio, 'deploy_checks'],
   },
   'Studio and release scripts': { changes: { [studioSource]: edit, 'scripts/release/build.sh': edit }, runs: rust, rust: false },
-  'a package both products use': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', ...studio] },
+  'a package every product uses': { changes: { 'pnpm-lock.yaml': updatePackage('typescript') }, runs: ['site', 'mechanaria', ...studio] },
 
   // A tag without a job of its own never leaves a project unchecked.
   'projects without a job of their own': {
@@ -152,7 +197,10 @@ const cases = {
   'a broken project': {
     changes: { 'apps/site/project.json': '{' },
     reshapes: true, runs: [...everything, 'other_projects'],
-    checks: { workspace: 'tag:product:emotiona', site: 'tag:product:site', other_projects: '*,!tag:product:emotiona,!tag:product:site' },
+    checks: {
+      workspace: 'tag:product:emotiona', site: 'tag:product:site', mechanaria: 'tag:product:mechanaria',
+      other_projects: '*,!tag:product:emotiona,!tag:product:site,!tag:product:mechanaria',
+    },
   },
 
   // A push that counts runs all of Emotiona and builds the release, whatever Nx says.
@@ -160,9 +208,12 @@ const cases = {
     event: 'push', changes: { [studioSource]: edit }, version: 'counted', runs: [...rust, 'deploy_checks'], rust: true,
   },
   'a push of Studio and the site': {
-    event: 'push', changes: { [studioSource]: edit, 'apps/site/src/index.ts': edit }, version: 'counted', runs: everything, rust: true,
+    event: 'push', changes: { [studioSource]: edit, 'apps/site/src/index.ts': edit }, version: 'counted', runs: ['site', ...rust, 'deploy_checks'], rust: true,
   },
   // Any other push runs what changed, and builds no release.
+  'a push of Mechanaria': {
+    event: 'push', changes: { 'libs/mechanaria/engine/core/src/contract/index.ts': edit }, version: 'uncounted', runs: mechanaria,
+  },
   'a push of the site': { event: 'push', changes: { 'apps/site/src/index.ts': edit }, version: 'uncounted', runs: site },
   'a push of Studio tests': {
     event: 'push', changes: { 'apps/emotiona/studio/src/new.test.ts': 'test\n' }, version: 'uncounted', runs: ['workspace', 'browser_api', 'browser'],

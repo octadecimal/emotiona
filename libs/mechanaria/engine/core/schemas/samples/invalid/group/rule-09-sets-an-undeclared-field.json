@@ -1,0 +1,30 @@
+{
+  "fails": {
+    "rule": 9,
+    "at": "orchestrations/probe/do/0/field"
+  },
+  "why": "Nothing declares `shown.lives`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "set",
+            "field": "shown.lives",
+            "to": {
+              "value": 3
+            }
+          }
+        ]
+      }
+    }
+  }
+}

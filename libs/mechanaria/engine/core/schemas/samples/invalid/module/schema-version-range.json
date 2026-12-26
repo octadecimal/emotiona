@@ -1,0 +1,13 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "version"
+  },
+  "why": "A version is one exact version.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "^0.1.0",
+    "title": "Probe",
+    "about": "A sample."
+  }
+}

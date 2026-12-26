@@ -47,12 +47,14 @@ export const apiProject = 'emotiona-api';
 export const productJobs = {
   [emotiona]: 'workspace',
   'product:site': 'site',
+  'product:mechanaria': 'mechanaria',
 };
 export const otherProjectsJob = 'other_projects';
 
 // Every job that the route decides on, in the order the run summary lists them.
 export const jobPurposes = {
   site: 'Landing page checks and signup journey',
+  mechanaria: 'Mechanaria layout, format, lint, types, unit tests and build',
   workspace: 'Emotiona format, lint, types, unit tests and build',
   workspace_trusted: 'Emotiona format, lint, types, unit tests and build, with the shared cache',
   browser_api: 'The API that the browser tests use',

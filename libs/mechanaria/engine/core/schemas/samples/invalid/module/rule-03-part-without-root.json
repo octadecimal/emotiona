@@ -1,0 +1,20 @@
+{
+  "fails": {
+    "rule": 3,
+    "at": "references/value/part"
+  },
+  "why": "There is no `root` for the part to be under.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "references": {
+      "value": {
+        "kind": "element",
+        "title": "Value",
+        "part": "value"
+      }
+    }
+  }
+}

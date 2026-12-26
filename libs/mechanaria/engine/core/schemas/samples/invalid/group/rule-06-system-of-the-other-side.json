@@ -1,0 +1,33 @@
+{
+  "fails": {
+    "rule": 6,
+    "at": "orchestrations/probe/do/0/target"
+  },
+  "why": "Audio is a system of the frontend.",
+  "document": {
+    "name": "mechanaria-probe-backend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "on": {
+          "round": "drawn"
+        },
+        "do": [
+          {
+            "block": "call",
+            "target": "audio",
+            "trigger": "play",
+            "with": {
+              "sound": {
+                "value": "chime"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

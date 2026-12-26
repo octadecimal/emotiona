@@ -1,0 +1,19 @@
+{
+  "fails": {
+    "rule": 5,
+    "at": "fields/claimed"
+  },
+  "why": "`claimed` is the events an orchestration claims, so nothing could read the field.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "fields": {
+      "claimed": {
+        "type": "data",
+        "start": []
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "orchestrations/probe"
+  },
+  "why": "There is no such block.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "orchestrations": {
+      "probe": {
+        "title": "Probe",
+        "do": [
+          {
+            "block": "goto"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "name": "mechanaria-round-store-backend",
+  "version": "0.1.0",
+  "title": "Round store",
+  "about": "Keeps each round as a sequence of steps, and refuses any other order.",
+  "triggers": {
+    "open": {
+      "with": {
+        "session": {
+          "type": "text"
+        },
+        "request": {
+          "type": "text"
+        },
+        "bet": {
+          "type": "money"
+        }
+      },
+      "finishes": "opened"
+    },
+    "record": {
+      "with": {
+        "round": {
+          "type": "text"
+        },
+        "step": {
+          "type": "text"
+        },
+        "data": {
+          "type": "data",
+          "optional": true
+        }
+      },
+      "finishes": "recorded"
+    },
+    "close": {
+      "with": {
+        "round": {
+          "type": "text"
+        },
+        "as": {
+          "type": "text"
+        }
+      },
+      "finishes": "closed"
+    }
+  },
+  "events": {
+    "opened": {
+      "about": "A repeated request opens the round it opened before.",
+      "with": {
+        "round": {
+          "type": "text"
+        },
+        "isNew": {
+          "type": "boolean"
+        },
+        "debit": {
+          "type": "text"
+        },
+        "credit": {
+          "type": "text"
+        },
+        "rollback": {
+          "type": "text"
+        }
+      }
+    },
+    "recorded": {},
+    "closed": {
+      "with": {
+        "answer": {
+          "type": "data"
+        }
+      }
+    }
+  },
+  "reads": {
+    "unfinished": {
+      "about": "The rounds that are not closed, oldest first.",
+      "gives": "data"
+    }
+  }
+}

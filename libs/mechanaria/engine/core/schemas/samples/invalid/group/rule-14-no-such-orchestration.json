@@ -1,0 +1,33 @@
+{
+  "fails": {
+    "rule": 14,
+    "at": "children/reelSet/orchestrations/explode"
+  },
+  "why": "Reel set has no orchestration `explode`.",
+  "document": {
+    "name": "mechanaria-probe-frontend",
+    "version": "0.1.0",
+    "title": "Probe",
+    "about": "A sample.",
+    "children": {
+      "reelSet": {
+        "library": "mechanaria-reel-set-frontend",
+        "version": "0.1.0",
+        "orchestrations": {
+          "explode": {
+            "title": "Probe",
+            "on": {
+              "round": "drawn"
+            },
+            "do": [
+              {
+                "block": "wait-for-time",
+                "ms": 1
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

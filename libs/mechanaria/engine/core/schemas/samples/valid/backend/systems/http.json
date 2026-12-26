@@ -1,0 +1,56 @@
+{
+  "name": "http",
+  "about": "Receives the requests of players and sends the answers.",
+  "triggers": {
+    "answer": {
+      "with": {
+        "call": {
+          "type": "text"
+        },
+        "body": {
+          "type": "data"
+        }
+      },
+      "finishes": "answered"
+    }
+  },
+  "events": {
+    "answered": {
+      "with": {
+        "call": {
+          "type": "text"
+        }
+      }
+    },
+    "started": {
+      "about": "The server is up, and takes no requests yet."
+    },
+    "sessionRequested": {
+      "with": {
+        "call": {
+          "type": "text"
+        },
+        "session": {
+          "type": "text",
+          "optional": true
+        }
+      }
+    },
+    "spinRequested": {
+      "with": {
+        "call": {
+          "type": "text"
+        },
+        "session": {
+          "type": "text"
+        },
+        "request": {
+          "type": "text"
+        },
+        "bet": {
+          "type": "money"
+        }
+      }
+    }
+  }
+}

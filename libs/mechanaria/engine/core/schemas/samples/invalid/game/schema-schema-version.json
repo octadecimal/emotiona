@@ -1,0 +1,28 @@
+{
+  "fails": {
+    "rule": "schema",
+    "at": "schemaVersion"
+  },
+  "why": "Only version 1 exists.",
+  "document": {
+    "schemaVersion": 2,
+    "title": "Probe",
+    "math": {
+      "identity": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "scenes": {
+      "table": {
+        "revision": "1"
+      }
+    },
+    "stage": ["table"],
+    "sounds": {
+      "chime": {
+        "title": "Chime",
+        "kind": "effect"
+      }
+    },
+    "frontend": {},
+    "backend": {}
+  }
+}

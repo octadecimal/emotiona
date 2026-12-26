@@ -1,0 +1,144 @@
+{
+  "name": "stage",
+  "about": "The ordered list of scenes on screen, and their elements.",
+  "triggers": {
+    "bringOn": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        },
+        "position": {
+          "type": "number",
+          "optional": true
+        }
+      },
+      "finishes": "sceneOn"
+    },
+    "takeOff": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        }
+      },
+      "finishes": "sceneOff"
+    },
+    "reorder": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        },
+        "position": {
+          "type": "number"
+        }
+      },
+      "finishes": "reordered"
+    },
+    "move": {
+      "about": "Moves an element away from its rest position.",
+      "with": {
+        "element": {
+          "type": "element"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "ms": {
+          "type": "number",
+          "optional": true
+        }
+      },
+      "finishes": "moved"
+    },
+    "fade": {
+      "with": {
+        "element": {
+          "type": "element"
+        },
+        "to": {
+          "type": "number"
+        },
+        "ms": {
+          "type": "number",
+          "optional": true
+        }
+      },
+      "finishes": "faded"
+    },
+    "show": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      },
+      "finishes": "elementShown"
+    },
+    "hide": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      },
+      "finishes": "elementHidden"
+    }
+  },
+  "events": {
+    "sceneOn": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        }
+      }
+    },
+    "sceneOff": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        }
+      }
+    },
+    "reordered": {
+      "with": {
+        "scene": {
+          "type": "scene"
+        }
+      }
+    },
+    "moved": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      }
+    },
+    "faded": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      }
+    },
+    "elementShown": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      }
+    },
+    "elementHidden": {
+      "with": {
+        "element": {
+          "type": "element"
+        }
+      }
+    }
+  },
+  "reads": {
+    "scenes": {
+      "about": "The ids of the scenes on stage, front first.",
+      "gives": "data"
+    }
+  }
+}
