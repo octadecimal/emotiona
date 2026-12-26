@@ -1,5 +1,5 @@
-import { controllersOf } from "mechanaria-studio-editing/controls";
-import type { StudioElement } from "mechanaria-studio-editing/scenes";
+import { controllersOf, elementPath } from "mechanaria-studio-editing/controls";
+import { useCallback, useSyncExternalStore } from "react";
 import type { ElementLink } from "mechanaria-studio-editing/selection";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import type { IconName } from "mechanaria-studio-parts/icon";
@@ -11,25 +11,6 @@ import {
 } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { Heading } from "./panel.tsx";
-
-function pathTo(
-  elements: readonly StudioElement[],
-  id: string,
-): readonly StudioElement[] {
-  for (const element of elements) {
-    if (element.id === id) return [element];
-    const children = pathTo(element.children, id);
-    if (children.length) return [element, ...children];
-  }
-  return [];
-}
-
-export function elementPath(
-  scenes: ReturnType<Studio["scenes"]["read"]>,
-  target: ElementLink,
-) {
-  return pathTo(scenes[target.scene]?.elements ?? [], target.element);
-}
 
 const icons: Readonly<Record<string, IconName>> = {
   artwork: "el-artwork",
@@ -51,43 +32,61 @@ export function ElementPanel({
 }) {
   const { reading } = useReadable(studio.document);
   const path = elementPath(useReadable(studio.scenes), target);
-  const { onStage } = useReadable(studio.preview);
+  const { preview } = studio;
+  const readOnStage = useCallback(
+    () => preview.read().onStage.includes(target.scene),
+    [preview, target.scene],
+  );
+  const subscribe = useCallback(
+    (listener: () => void) => preview.subscribe(listener),
+    [preview],
+  );
+  const onStage = useSyncExternalStore(subscribe, readOnStage, readOnStage);
   const element = path.at(-1);
   const controllers = controllersOf(reading.top, target);
   return (
     <>
       <Heading
         title={element?.name ?? target.element}
-        icon={icons[element?.kind ?? ""] ?? "scene"}
+        icon={
+          (element &&
+            Object.hasOwn(icons, element.kind) &&
+            icons[element.kind]) ||
+          "scene"
+        }
         badge="Scenaria element"
         scene
         subtitle={
           element
-            ? `${[target.scene, ...path.map(({ name }) => name)].join(" › ")} · ${element.kind}${onStage.includes(target.scene) ? "" : " · its scene is off stage now"}`
+            ? `${[target.scene, ...path.map(({ name }) => name)].join(" › ")} · ${element.kind}${onStage ? "" : " · its scene is off stage now"}`
             : target.scene
         }
       />
       <Section title="Controlled by">
-        {controllers.map(({ module, reference }) => (
-          <PropertyRow
-            key={`${module.path}/${reference.name}`}
-            label={
-              reference.name +
-              (reference.from === "game" && reference.name !== "root"
-                ? " ↷"
-                : "")
-            }
-          >
-            <ReferenceButton
-              icon="module"
-              onClick={() =>
-                studio.selection.open({ kind: "module", path: module.path })
-              }
+        {controllers.map(({ module, reference }) => {
+          const repointed =
+            reference.from === "game" && reference.name !== "root";
+          const description = `${module.title} · ${module.path}${repointed ? " · re-pointed" : ""}`;
+          return (
+            <PropertyRow
+              key={`${module.path}/${reference.name}`}
+              label={reference.name}
+              data-repointed={repointed ? "" : undefined}
+              title={repointed ? "re-pointed" : undefined}
             >
-              {module.title}
-            </ReferenceButton>
-          </PropertyRow>
-        ))}
+              <ReferenceButton
+                icon="module"
+                title={description}
+                aria-description={description}
+                onClick={() =>
+                  studio.selection.open({ kind: "module", path: module.path })
+                }
+              >
+                {module.title}
+              </ReferenceButton>
+            </PropertyRow>
+          );
+        })}
         {!controllers.length && (
           <Note>No module controls this element. It is scenery.</Note>
         )}

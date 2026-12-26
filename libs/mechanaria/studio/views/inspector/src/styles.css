@@ -61,3 +61,12 @@
 .studio-inspector-unset {
   cursor: default;
 }
+
+.studio-inspector-panel .ui-chip > .ui-editor-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.studio-inspector-panel [data-repointed] .ui-property-label::after {
+  content: "↷" / "";
+}

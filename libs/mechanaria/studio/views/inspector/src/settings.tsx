@@ -1,3 +1,4 @@
+import { formatMoney } from "mechanaria-studio-editing/core";
 import { Chip } from "@slotbench/ui/chip";
 import { Field, SelectField } from "@slotbench/ui/field";
 import { Toggle } from "@slotbench/ui/toggle";
@@ -8,7 +9,23 @@ import type {
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { PropertyRow, Section } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+
+export function moneyLabel(studio: Studio, value: string): string {
+  const session = studio.rounds[0]?.session;
+  return (
+    (session && /^\d+$/.test(value) && formatMoney(value, session)) ||
+    "minor units"
+  );
+}
+
+function decimalPlaces(value: number): number {
+  const [coefficient = "", exponent = "0"] = String(value).split("e");
+  return Math.max(
+    0,
+    (coefficient.split(".")[1]?.length ?? 0) - Number(exponent),
+  );
+}
 
 export function Settings({
   studio,
@@ -19,6 +36,7 @@ export function Settings({
   readonly node: ModuleNode;
   readonly title: string;
 }) {
+  if (!node.settings.length) return null;
   return (
     <Section
       title={title}
@@ -46,10 +64,40 @@ function SettingField({
   const id = useId();
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [previous, setPrevious] = useState(value);
+  if (previous !== value) {
+    setPrevious(value);
+    if (!editing) {
+      setDraft(undefined);
+      setError(undefined);
+    }
+  }
   const gesture = useRef<{ key: string; id: string }>(null);
   const sequence = useRef(0);
   const shown = draft ?? String(value);
   const number = setting.type === "number";
+  const money =
+    setting.type === "money" ? moneyLabel(studio, shown) : undefined;
+  const unit = money ?? (number ? setting.unit : undefined);
+  useEffect(() => {
+    const input = field.current;
+    if (!number || !input) return;
+    const end = () => {
+      if (gesture.current?.key === "pointer") gesture.current = null;
+    };
+    const onWheel = (event: Event) => {
+      if (input.ownerDocument.activeElement === input) event.preventDefault();
+    };
+    input.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      input.removeEventListener("wheel", onWheel);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [number]);
   const commit = (next: SettingRow["value"], group?: string) => {
     if (!at) return;
     const problems = studio.document.run(
@@ -82,6 +130,7 @@ function SettingField({
     "aria-describedby":
       [
         error && id + "-error",
+        money && id + "-money",
         (changed ||
           setting.about ||
           (number &&
@@ -111,7 +160,7 @@ function SettingField({
         label={setting.title}
         htmlFor={id}
         changed={changed}
-        {...(number && setting.unit && { unit: setting.unit })}
+        {...(unit && { unit })}
         {...(error && { error })}
         {...(at && {
           onRevert: () => {
@@ -169,6 +218,15 @@ function SettingField({
             data-studio-draft={draft === undefined ? undefined : ""}
             onChange={(event) => {
               const { value: entered, validity } = event.currentTarget;
+              if (
+                number &&
+                gesture.current?.key === "pointer" &&
+                entered &&
+                !validity.badInput
+              ) {
+                commit(Number(entered), gesture.current.id);
+                return;
+              }
               setDraft(
                 entered === String(value) && !validity.badInput
                   ? undefined
@@ -176,7 +234,16 @@ function SettingField({
               );
               setError(undefined);
             }}
+            onFocus={() => setEditing(true)}
+            onPointerDown={(event) => {
+              if (number && event.button === 0)
+                gesture.current = {
+                  key: "pointer",
+                  id: `${id}-${++sequence.current}`,
+                };
+            }}
             onBlur={(event) => {
+              setEditing(false);
               gesture.current = null;
               if (draft !== undefined && !error)
                 apply(
@@ -228,7 +295,17 @@ function SettingField({
                 const step = event.key === "ArrowUp" ? 1 : -1;
                 const limited = Math.min(
                   setting.max ?? Infinity,
-                  Math.max(setting.min ?? -Infinity, from + step),
+                  Math.max(
+                    setting.min ?? -Infinity,
+                    Number(
+                      (from + step).toFixed(
+                        Math.min(
+                          100,
+                          Math.max(decimalPlaces(from), decimalPlaces(step)),
+                        ),
+                      ),
+                    ),
+                  ),
                 );
                 if (limited !== from || draft !== undefined)
                   commit(limited, gesture.current.id);
@@ -237,6 +314,11 @@ function SettingField({
           />
         )}
       </PropertyRow>
+      {money && (
+        <span id={id + "-money"} hidden>
+          {money}
+        </span>
+      )}
       {props["aria-describedby"]?.includes(id + "-details") && (
         <span id={id + "-details"} hidden>
           {changed &&

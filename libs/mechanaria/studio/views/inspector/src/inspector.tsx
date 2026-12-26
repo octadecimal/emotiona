@@ -34,7 +34,7 @@ function SelectedPanel({
     case "element":
       return <ElementPanel studio={studio} target={target} />;
     case "game":
-      return <div className="studio-inspector-heading">{game.title}</div>;
+      return <Heading title={game.title} />;
     case "scene":
       return <Heading title={target.scene} />;
     case "system":
@@ -66,14 +66,21 @@ export function Inspector({ studio }: { readonly studio: Studio }) {
   const { selected, pick } = useReadable(studio.selection);
   const panel = useRef<HTMLDivElement>(null);
   const cancel = () => {
-    panel.current
-      ?.querySelector<HTMLButtonElement>("[data-inspector-pick]")
-      ?.focus();
+    const origin = panel.current?.querySelector<HTMLButtonElement>(
+      "[data-inspector-pick]",
+    );
+    const fold = origin?.closest("[hidden]")
+      ? origin
+          .closest("section")
+          ?.querySelector<HTMLButtonElement>(".ui-editor-fold")
+      : undefined;
+    (fold ?? origin ?? panel.current)?.focus();
     studio.selection.cancelPick();
   };
   return (
     <div
       ref={panel}
+      tabIndex={-1}
       className="studio-inspector-panel"
       onKeyDown={(event) => {
         if (pick && event.key === "Escape" && !event.defaultPrevented) {

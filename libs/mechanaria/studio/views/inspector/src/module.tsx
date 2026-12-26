@@ -1,3 +1,4 @@
+import { sealedParent } from "mechanaria-studio-editing/controls";
 import type { ModuleNode } from "mechanaria-studio-editing/document";
 import type { Studio } from "mechanaria-studio-editing/studio";
 import { CheckRow, Section } from "mechanaria-studio-parts/inspector";
@@ -5,14 +6,6 @@ import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { countOf, FaceRows, Heading } from "./panel.tsx";
 import { SceneReferences, SoundReferences } from "./references.tsx";
 import { Settings } from "./settings.tsx";
-
-function sealedParent(top: ModuleNode, path: string): ModuleNode | undefined {
-  if (!path.startsWith(top.path + "/")) return undefined;
-  return (
-    top.children.map((child) => sealedParent(child, path)).find(Boolean) ??
-    (top.kind === "group" && top.library ? top : undefined)
-  );
-}
 
 export function ModulePanel({
   studio,
@@ -64,7 +57,7 @@ export function ModulePanel({
           <CheckRow status="warning" title="Draws in code">
             {node.drawnByCode.map(({ what, until }) => (
               <div key={what}>
-                {what} until {until.charAt(0).toLowerCase() + until.slice(1)}
+                {what} until {until}
               </div>
             ))}
             Everything else comes from its scene elements.

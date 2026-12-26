@@ -17,7 +17,7 @@ import {
 } from "mechanaria-studio-parts/inspector";
 import { useReadable } from "mechanaria-studio-parts/use-readable";
 import { useId, useRef, useState } from "react";
-import { elementPath } from "./element.tsx";
+import { elementPath } from "mechanaria-studio-editing/controls";
 import { countOf } from "./panel.tsx";
 
 export function ScenariaChip() {
@@ -36,8 +36,19 @@ function useElementName(studio: Studio, row: Row) {
   const target = row.target && "element" in row.target ? row.target : undefined;
   const path = target ? elementPath(scenes, target) : [];
   const name =
-    target && [target.scene, ...path.map(({ name }) => name)].join(" › ");
-  return { target, path, name };
+    target &&
+    [
+      target.scene,
+      ...(path.length ? path.map(({ name }) => name) : [target.element]),
+    ].join(" › ");
+  const title = [
+    name,
+    target && !path.length ? "Not found" : sources[row.from],
+    target?.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { target, path, name, title };
 }
 
 export function ElementReference({
@@ -47,11 +58,11 @@ export function ElementReference({
   readonly studio: Studio;
   readonly row: Row;
 }) {
-  const { target, name, path } = useElementName(studio, row);
+  const { target, name, path, title } = useElementName(studio, row);
   return target && path.length ? (
     <ReferenceButton
       source="scene"
-      title={`${name} · ${sources[row.from]}`}
+      title={title}
       onClick={() => studio.selection.open({ kind: "element", ...target })}
     >
       {name}
@@ -60,9 +71,10 @@ export function ElementReference({
     <span
       className="ui-reference-button studio-inspector-unset"
       data-missing="true"
+      title={title}
     >
       <Icon name="warn" />
-      <span>Not set</span>
+      <span>{target ? "Not found" : "Not set"}</span>
     </span>
   );
 }
@@ -78,7 +90,7 @@ function ElementRow({
   readonly root?: boolean;
   readonly moduleTitle: string;
 }) {
-  const { target, path, name } = useElementName(studio, row);
+  const { target, path, name, title } = useElementName(studio, row);
   const [error, setError] = useState<string>();
   const pickButton = useRef<HTMLButtonElement>(null);
   const { pick } = useReadable(studio.selection);
@@ -148,7 +160,7 @@ function ElementRow({
           <ReferenceRow
             label={label}
             changed={row.from === "game"}
-            title={target?.note ?? sources[row.from]}
+            title={title}
             actions={
               <>
                 {row.from === "game" && <Chip variant="good">re-pointed</Chip>}
@@ -167,6 +179,9 @@ function ElementRow({
               <Chip variant="attention">not found</Chip>
             )}
           </ReferenceRow>
+          {row.from === "game" && target?.note && (
+            <Note boxed>{target.note}</Note>
+          )}
           {error && <Note role="alert">{error}</Note>}
         </>
       )}
@@ -188,10 +203,12 @@ export function SceneReferences({
   const parts = rows.filter((row) => row !== root);
   const named = parts.filter(({ from }) => from === "name").length;
   const changed = parts.filter(({ from }) => from === "game").length;
-  const missing = parts.filter(({ target }) => !target).length;
+  const scenes = useReadable(studio.scenes);
+  const missing = parts.filter(
+    ({ target }) =>
+      !target || !("element" in target) || !elementPath(scenes, target).length,
+  ).length;
   const library = parts.filter(({ from }) => from === "library").length;
-  const note = parts.find(({ from, target }) => from === "game" && target?.note)
-    ?.target?.note;
   if (!rows.length) return null;
   const rootRow = root && (
     <ElementRow studio={studio} row={root} moduleTitle={node.title} root />
@@ -244,7 +261,6 @@ export function SceneReferences({
               moduleTitle={node.title}
             />
           ))}
-          {note && <Note boxed>{note}</Note>}
         </>
       ) : (
         rootRow
@@ -289,7 +305,9 @@ function SoundField({
         ref={field}
         aria-label={row.reference.title}
         value={sound}
-        title={sources[row.from]}
+        title={[sources[row.from], row.target?.note]
+          .filter(Boolean)
+          .join(" · ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? id + "-error" : undefined}
         onChange={(event) => {
@@ -310,7 +328,7 @@ function SoundField({
           );
         }}
       >
-        <option value="">Not set</option>
+        {!sound && <option value="">Not set</option>}
         {Object.entries(game.sounds).map(([name, sound]) => (
           <option key={name} value={name}>
             {sound.title}

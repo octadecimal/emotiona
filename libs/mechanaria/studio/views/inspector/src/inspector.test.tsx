@@ -29,6 +29,19 @@ it("refuses an out-of-range value, groups a held arrow, and reverts", async () =
   expect(brightness).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByRole("alert")).toHaveTextContent(/The most is 5/);
   expect(studio.document.read().canUndo).toBe(false);
+  fireEvent.blur(brightness);
+  act(() => {
+    studio.document.run({
+      command: "set-setting",
+      at: { link: "frontend/children/meter", name: "brightness" },
+      value: 4,
+    });
+  });
+  expect(brightness).toHaveValue(4);
+  expect(screen.queryByRole("alert")).toBeNull();
+  act(() => studio.document.undo());
+  fireEvent.change(brightness, { target: { value: "9" } });
+  fireEvent.keyDown(brightness, { key: "Enter" });
   fireEvent.keyDown(brightness, { key: "Escape" });
   expect(brightness).toHaveValue(3);
   fireEvent.keyDown(brightness, { key: "ArrowUp" });
@@ -71,6 +84,12 @@ it("follows an element back to its module and applies a pick from outside the in
   expect(screen.getByRole("status")).toHaveTextContent("Lamp › Glow");
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(pick).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.click(parts);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(parts).toHaveFocus();
+  await user.click(parts);
+  pick.focus();
   await user.keyboard("{Enter}");
   act(() =>
     studio.selection.select({
@@ -196,4 +215,167 @@ it("renders and edits every setting type in a new module descriptor", async () =
     ["ready", true],
     ["amount", true],
   ]);
+});
+
+it("applies pointer steps as one undo gesture and rounds decimal arrow steps", async () => {
+  const { studio } = await openStandIn();
+  studio.selection.select({ kind: "module", path: meter });
+  render(<Inspector studio={studio} />);
+  const field = screen.getByRole("spinbutton", { name: "Brightness" });
+  fireEvent.pointerDown(field, { button: 0 });
+  fireEvent.change(field, { target: { value: "4" } });
+  fireEvent.change(field, { target: { value: "5" } });
+  expect(screen.getByText(/Setting “Brightness”: 5/)).toBeVisible();
+  fireEvent.pointerUp(field);
+  act(() => studio.document.undo());
+  expect(field).toHaveValue(3);
+  fireEvent.change(field, { target: { value: "1.2" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  expect(field).toHaveValue(0.2);
+});
+
+it("shows group overrides and lets a module revert its sound and clear its root", async () => {
+  const user = userEvent.setup();
+  const { studio } = await openStandIn();
+  studio.selection.select({ kind: "module", path: meter });
+  render(<Inspector studio={studio} />);
+  expect(screen.getByText(/Setting “Brightness”: 3/)).toBeVisible();
+  expect(screen.getByText("3 scene references set")).toBeVisible();
+  expect(screen.getByText("1 sound reference set")).toBeVisible();
+  act(() =>
+    studio.selection.select({
+      kind: "module",
+      path: meter + "/children/counter/",
+    }),
+  );
+  expect(
+    screen.getByRole("textbox", { name: "Starts at" }),
+  ).toHaveAccessibleDescription(/\$0\.00/);
+  await user.click(screen.getByRole("button", { name: "1 sound" }));
+  const sound = screen.getByRole("combobox", { name: "Tick" });
+  expect(sound).toHaveValue("tick");
+  expect(screen.queryByRole("option", { name: "Not set" })).toBeNull();
+  await user.selectOptions(sound, "ping");
+  expect(sound).toHaveValue("ping");
+  await user.click(screen.getByRole("button", { name: "Revert Tick" }));
+  expect(sound).toHaveValue("tick");
+  await user.click(screen.getByRole("button", { name: "Clear root" }));
+  expect(screen.getByText("Not set", { exact: true })).toBeVisible();
+});
+
+it("retains the IDs and notes of references whose targets were deleted", async () => {
+  const user = userEvent.setup();
+  const source = standInGame.frontend.children.meter;
+  const { studio } = await openStandIn({
+    document: {
+      ...standInGame,
+      frontend: {
+        ...standInGame.frontend,
+        children: {
+          meter: {
+            ...source,
+            references: {
+              ...source.references,
+              "lamp.root": {
+                scene: "main",
+                element: "deleted-root",
+                note: "Root annotation",
+              },
+              "lamp.glow": {
+                scene: "main",
+                element: "deleted-glow",
+                note: "Glow annotation",
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  studio.selection.select({ kind: "module", path: lamp });
+  render(<Inspector studio={studio} />);
+  expect(
+    screen.getByTitle(/main › deleted-root · Not found · Root annotation/),
+  ).toBeVisible();
+  expect(screen.getByText("1 not found")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "1 part" }));
+  expect(
+    screen.getAllByTitle(/main › deleted-glow · Not found · Glow annotation/)
+      .length,
+  ).toBeGreaterThan(0);
+  expect(screen.getByText("Glow annotation", { exact: true })).toBeVisible();
+});
+
+it("lists a written setting once across aliases and keeps overrides on the outer group", async () => {
+  const support = await openStandIn();
+  const template = standInWorld.libraries.find((library) => "group" in library);
+  if (!template || !("group" in template))
+    throw new Error("Missing stand-in group");
+  support.storage.file = {
+    ...standInGame,
+    frontend: {
+      ...standInGame.frontend,
+      children: {
+        outer: {
+          library: "inspector-outer",
+          version: "1.0.0",
+          settings: { first: 4 },
+          references: {
+            "inner.lamp.root": { scene: "main", element: "lamp" },
+          },
+        },
+      },
+    },
+  };
+  const opened = await openStudio({
+    ...support,
+    scenes: createStore(standInScenes),
+    rounds: [standInRound],
+    math: standInMath,
+    world: {
+      ...standInWorld,
+      libraries: [
+        ...standInWorld.libraries,
+        {
+          group: {
+            ...template.group,
+            name: "inspector-outer",
+            title: "Outer",
+            children: {
+              inner: {
+                library: "stand-in-meter",
+                version: "1.0.0",
+                settings: {},
+                references: {},
+                orchestrations: {},
+              },
+            },
+            exposes: {
+              ...template.group.exposes,
+              settings: {
+                first: { child: "inner", setting: "brightness" },
+                second: { child: "inner", setting: "brightness" },
+              },
+            },
+          },
+        },
+      ],
+    },
+    canOpen: () => true,
+  });
+  if (!opened.ok) throw new Error("The nested stand-in group did not open");
+  const { value: studio } = opened;
+  const outer = "frontend/children/outer/";
+  studio.selection.select({ kind: "module", path: outer });
+  render(<Inspector studio={studio} />);
+  expect(screen.getAllByText(/Setting “Brightness”: 4/)).toHaveLength(1);
+  expect(screen.getByText("1 scene reference set")).toBeVisible();
+  act(() =>
+    studio.selection.select({
+      kind: "module",
+      path: outer + "/children/inner/",
+    }),
+  );
+  expect(screen.queryByText("Overrides in this game")).toBeNull();
 });
