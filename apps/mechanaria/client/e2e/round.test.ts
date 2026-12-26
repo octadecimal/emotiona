@@ -1,4 +1,4 @@
-import { expect as soon, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 import { compare } from "./pictures.ts";
 import { createServer } from "./server.ts";
 import { holdTime } from "./time.ts";
@@ -20,10 +20,8 @@ const test = base.extend<{ server: ReturnType<typeof createServer> }>({
     await server.end();
   },
 });
-// A round takes some seconds, and longer where the picture is drawn without a card.
-const expect = soon.configure({ timeout: 30_000 });
 // One after the other, because they share the port of the server.
-test.describe.configure({ mode: "default", timeout: 90_000 });
+test.describe.configure({ mode: "default" });
 // A small picture is drawn quickly.
 test.use({ viewport: { width: 800, height: 450 } });
 

@@ -10,6 +10,10 @@ export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // CI has no graphics card, so the processor draws every picture. With several tests
+  // side by side, one picture and its comparison can take longer than the usual 5 seconds.
+  expect: { timeout: 20_000 },
+  timeout: 90_000,
   use: {
     ...devices["Desktop Chrome"],
     baseURL: url,
