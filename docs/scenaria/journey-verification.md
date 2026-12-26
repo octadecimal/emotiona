@@ -58,8 +58,8 @@ Use an isolated local Desktop preview with the existing loopback ComfyUI,
 the [curated workflow dependencies](../../libs/scenaria/provider/README.md), and the
 editor and API from the same revision. Material changes also need
 `flux1-dev-controlnet-union-pro-2.0.safetensors` in ComfyUI's ControlNet
-folder. Without it, only those changes are blocked. With `SCENARIA_COMFY_ORIGIN` set in
-the process environment, run
+folder. Without it, only those changes are blocked. After `npm run build`, with
+`SCENARIA_COMFY_ORIGIN` set in the process environment, run
 `node --import tsx tests/journey-preview.ts desktop`. Sign in as
 `artist` with password `test`. Keep the preview and its files private.
 Ctrl+C or the instance's `stop` file closes the preview and retains

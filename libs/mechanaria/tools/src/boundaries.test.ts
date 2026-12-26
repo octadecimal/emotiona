@@ -55,6 +55,10 @@ const allowed: Record<string, Import> = {
     from: stage,
     code: uses("mechanaria-engine-core/contract"),
   },
+  "a side library imports a shared library": {
+    from: stage,
+    code: uses("@slotbench/scene"),
+  },
   "a module imports the core": {
     from: reels,
     code: uses("mechanaria-engine-core/contract"),
@@ -605,6 +609,7 @@ beforeAll(async () => {
   await make("view", "inspector");
   await make("studio");
   project("libs/shared/ui", "@slotbench/ui", ["product:shared"]);
+  project("libs/shared/scene", "@slotbench/scene", ["product:shared"]);
   project("libs/shared/emotiona-consumer", "@emotiona/consumer", [
     "product:shared",
   ]);

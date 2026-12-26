@@ -52,7 +52,7 @@ export const reactTypes: readonly LibraryType[] = [
 /** The tags that a library of each type may import, besides the limits by side. */
 export const mayImport: Readonly<Record<LibraryType, readonly string[]>> = {
   core: [],
-  systems: ["type:core"],
+  systems: ["type:core", readsPackages],
   module: ["type:core", readsPackages],
   group: ["type:core", "type:module"],
   game: ["type:core"],

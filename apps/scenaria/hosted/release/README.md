@@ -22,10 +22,10 @@ and verifies the packaged editor and health response. Pull requests rehearse thi
 too. They never upload a release or enter the deploy job.
 
 **Only a change to Scenaria ships.** On `main`, the job packages and stores a
-release only if the push changes a file in `apps/scenaria` or `libs/scenaria` that
-is not a document, or if CI cannot tell what the push changed. A CI edit runs the
-checks and ships nothing, and a package change that touches only the lockfile ships
-with the next change to Scenaria.
+release only if the push changes a file in `apps/scenaria`, `libs/scenaria` or
+`libs/shared/scene` that is not a document, or if CI cannot tell what the push
+changed. A CI edit runs the checks and ships nothing, and a package change that
+touches only the lockfile ships with the next change to Scenaria.
 
 The compiled code is below `dist/node/apps/scenaria` and `dist/node/libs/scenaria`.
 The service files start `dist/node/apps/hosted/dev/server.js` and
