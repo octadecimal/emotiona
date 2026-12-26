@@ -123,6 +123,8 @@ test.describe("with fingers", () => {
     // The browser takes the finger, as for a gesture of its own.
     await send("touchStart", spin);
     await send("touchCancel");
+    // The browser may say that it is done before the page has heard of it.
+    await page.waitForFunction(() => window.heard.includes("spin up"));
     expect(await heard(page)).toEqual(givenUp);
   });
 });
