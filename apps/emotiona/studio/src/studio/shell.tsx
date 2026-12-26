@@ -69,6 +69,8 @@ import {
   AskStudioButton,
   createChatSurface,
   useChatSources,
+  useWindowMatches,
+  PIN_QUERY,
 } from "../chat/panel/surface";
 import { ChatSlot } from "./shell/ask-studio";
 import { PreviewSlot } from "./shell/preview-slot";
@@ -238,7 +240,6 @@ export function StudioShell<Draft>({
   const returnFromAccount = useRef<(() => void) | null>(null);
   const [railCollapsedPref, setRailCollapsedPref] =
     useState<boolean>(readRailCollapsed);
-  const railSlim = !sandbox && railCollapsedPref;
 
   const wideLayout = usePreference(
     (preferences) => preferences.layoutWidth === "wide",
@@ -379,6 +380,27 @@ export function StudioShell<Draft>({
   useEffect(() => {
     chat.name = source.name;
   }, [chat, source.name]);
+  const chatOffered = chatSources !== null;
+  const restoreChat = useEffectEvent(() => chat.restore(phone));
+  useEffect(() => {
+    if (chatOffered) restoreChat();
+  }, [chatOffered]);
+  const chatPinned = useStudioValue(chat.pinned);
+  const chatOpen = useStudioValue(chat.open);
+  const chatFits = useWindowMatches(PIN_QUERY);
+  const railCramped = useWindowMatches("(max-width: 1499px)");
+  const chatColumn =
+    chatOffered &&
+    visible &&
+    !playtestOpen &&
+    !phone &&
+    chatPinned &&
+    chatOpen &&
+    chatFits;
+  // A narrow window keeps the rail to icons beside the column. The saved
+  // setting stays as it is.
+  const railHeld = chatColumn && railCramped;
+  const railSlim = !sandbox && (railCollapsedPref || railHeld);
 
   const openStage = useCallback(
     (next: Stage) => {
@@ -723,12 +745,13 @@ export function StudioShell<Draft>({
   }, []);
 
   const toggleRailSlim = useCallback(() => {
+    if (railHeld) return;
     setRailCollapsedPref((previous) => {
       const next = !previous;
       if (!sandbox) writeRailCollapsed(next);
       return next;
     });
-  }, [sandbox]);
+  }, [railHeld, sandbox]);
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
   const shareTriggerRef = phone ? moreButtonRef : shareButtonRef;
@@ -978,7 +1001,7 @@ export function StudioShell<Draft>({
     ...(PlaytestView &&
       !playtestOpen &&
       !pending && { playtest: openPlaytest }),
-    ...(chatSources && !playtestOpen && { ask: () => chat.show() }),
+    ...(chatSources && !playtestOpen && { ask: () => chat.show(phone) }),
     save: () => {
       if (!playtestOpen) shortcutSave.current?.();
     },
@@ -1174,7 +1197,7 @@ export function StudioShell<Draft>({
     <StageInspectorHostProvider store={inspectorHostStore}>
       <main
         ref={mainRef}
-        className={`studio-preview studio-shell${phone ? " is-phone" : " is-desktop"}${!phone && railSlim ? " is-slim" : ""}`}
+        className={`studio-preview studio-shell${phone ? " is-phone" : " is-desktop"}${!phone && railSlim ? " is-slim" : ""}${chatColumn ? " has-chat-column" : ""}`}
         data-stage={stage ?? undefined}
         data-workspace={playtestOpen ? "playtest" : undefined}
         data-wide={wideLayout ? "true" : undefined}
@@ -1288,6 +1311,7 @@ export function StudioShell<Draft>({
           {!phone && (
             <DesktopRail
               slim={railSlim}
+              held={railHeld}
               onToggleSlim={toggleRailSlim}
               stage={stage}
               available={available}

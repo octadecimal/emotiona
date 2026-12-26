@@ -19,6 +19,7 @@ const recorded = JSON.parse(
 const question = "why is my hit rate so low?";
 const vague = "make cherries pay more";
 const search = "generate 10,000 rounds";
+const jobs = "/api/generation/jobs";
 const target = "target 94% RTP with medium volatility";
 
 const bar = (page: Page) =>
@@ -31,8 +32,17 @@ const paytable = (page: Page) =>
   page.getByRole("table", { name: "Paytable" }).innerText();
 const earlier = { name: "Before last proposal" };
 
-/** The mockup's game: Orchard with Free Spins, on its paytable. */
+/**
+ * The mockup's game: Orchard with Free Spins, on its paytable. Returns the
+ * searches this page starts. Generate's own list also shows those of other
+ * specs, because they share the account.
+ */
 async function openGame(page: Page) {
+  const started: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith(jobs))
+      started.push(request.url());
+  });
   await page.route("**/api/studio/chat", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     const sent = route.request().postDataJSON() as { message: string };
@@ -59,6 +69,7 @@ async function openGame(page: Page) {
   await page.getByRole("button", { name: "Enable Free Spins" }).click();
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   await page.getByRole("button", { name: "Ask Studio", exact: true }).click();
+  return started;
 }
 
 async function ask(page: Page, message: string) {
@@ -68,16 +79,16 @@ async function ask(page: Page, message: string) {
 }
 
 /** Generate is ready for the search from the chat, and nothing runs. */
-async function expectSearchReady(page: Page, phone = false) {
+async function expectSearchReady(page: Page, started: string[], phone = false) {
   if (phone)
     await page.getByRole("button", { name: "Budget", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Start search", exact: true }),
   ).toBeEnabled();
-  await expect(page.locator("li[data-run-id]")).toHaveCount(0);
   await expect(page.getByLabel("Seed limit", { exact: true })).toHaveValue(
     "10000",
   );
+  expect(started).toEqual([]);
 }
 
 test.describe("on a desktop", { tag: "@desktop" }, () => {
@@ -137,12 +148,12 @@ test.describe("on a desktop", { tag: "@desktop" }, () => {
   });
 
   test("hands a search to Generate without starting it", async ({ page }) => {
-    await openGame(page);
+    const started = await openGame(page);
     await ask(page, search);
     await bar(page)
       .getByRole("button", { name: "Open Generate with 10,000 rounds" })
       .click();
-    await expectSearchReady(page);
+    await expectSearchReady(page, started);
   });
 });
 
@@ -150,7 +161,7 @@ test.describe("on a phone", { tag: "@phone" }, () => {
   test("answers, asks which, and hands over from the sheet", async ({
     page,
   }) => {
-    await openGame(page);
+    const started = await openGame(page);
     await ask(page, question);
     await bar(page).getByRole("button", { name: "Read answer" }).click();
     await expect(
@@ -176,6 +187,6 @@ test.describe("on a phone", { tag: "@phone" }, () => {
     expect(overflow).toBeLessThanOrEqual(0);
     await open.click();
     await expect(sheet(page)).toHaveCount(0);
-    await expectSearchReady(page, true);
+    await expectSearchReady(page, started, true);
   });
 });

@@ -5,8 +5,8 @@ import type { KeyboardEvent, RefObject } from "react";
 import { useStudioValue } from "../../model/draft";
 import type { ChatSurface, FocusTarget } from "./surface";
 
-const chatParts =
-  ".studio-chat-bar, .studio-chat-phone, .studio-chat-sheet, .studio-chat-sources";
+export const chatParts =
+  ".studio-chat-bar, .studio-chat-column, .studio-chat-phone, .studio-chat-sheet, .studio-chat-sources";
 
 /** Whether the focus is in the chat or nowhere, so it may be moved. */
 export function focusIsHere() {

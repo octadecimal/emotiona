@@ -51,6 +51,7 @@ function Spoken({ shown, full }: { shown: string; full: string }) {
 
 export function DesktopRail<Draft>({
   slim,
+  held = false,
   onToggleSlim,
   available,
   pending,
@@ -67,6 +68,8 @@ export function DesktopRail<Draft>({
   ...inputs
 }: StageMarkInputs<Draft> & {
   slim: boolean;
+  /** The pinned chat keeps the rail to icons. */
+  held?: boolean;
   onToggleSlim: () => void;
   available: readonly Stage[];
   pending: boolean;
@@ -459,9 +462,22 @@ export function DesktopRail<Draft>({
         <button
           type="button"
           className="button button-icon studio-shell-rail-toggle"
-          aria-label={slim ? "Expand rail" : "Collapse rail"}
-          title={slim ? "Expand rail" : "Collapse rail"}
+          aria-label={
+            held
+              ? "Expand rail (unpin the chat first)"
+              : slim
+                ? "Expand rail"
+                : "Collapse rail"
+          }
+          title={
+            held
+              ? "Unpin the chat to expand the rail"
+              : slim
+                ? "Expand rail"
+                : "Collapse rail"
+          }
           aria-expanded={!slim}
+          aria-disabled={held || undefined}
           onFocus={(event) => {
             if (event.currentTarget.matches(":focus-visible"))
               showFiguresTip(

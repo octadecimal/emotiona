@@ -278,6 +278,17 @@ button.studio-chat-src:is(:hover, [aria-expanded="true"]) {
   }
 }
 
+/* The pinned column is as narrow as a phone, so it lays a row out as one. */
+.studio-chat-column .studio-chat-models li > button {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.studio-chat-column .studio-chat-models .studio-chat-price {
+  flex-basis: 100%;
+  padding-left: 24px;
+}
+
 /* ── A reply's cost ── */
 .studio-chat-thread > .studio-chat-cost {
   margin-top: -6px;

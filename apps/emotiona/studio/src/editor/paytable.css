@@ -670,3 +670,27 @@
     max-width: 1100px;
   }
 }
+
+/* Beside the pinned chat the stage can be narrow in a wide window. */
+.studio-shell.has-chat-column .studio-pay-table-panel {
+  container: pay-table / inline-size;
+}
+
+@container pay-table (max-width: 480px) {
+  .studio-shell.has-chat-column .studio-pay-matrix :is(th, td) {
+    padding-inline: 8px;
+  }
+
+  .studio-shell.has-chat-column .studio-pay-matrix tbody td button {
+    min-width: 60px;
+  }
+}
+
+/* A previewed value sits under the old one, as on a phone. */
+@container pay-table (max-width: 560px) {
+  .studio-shell.has-chat-column .studio-pay-offer {
+    display: grid;
+    justify-items: end;
+    line-height: 16px;
+  }
+}
