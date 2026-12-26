@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdtempSync,
   readdirSync,
@@ -19,12 +20,12 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(folder, { recursive: true }));
 
+const command = join(import.meta.dirname, "command.ts");
 const run = (...given: string[]) =>
-  spawnSync(
-    process.execPath,
-    [join(import.meta.dirname, "command.ts"), ...given],
-    { encoding: "utf8" },
-  );
+  spawnSync(process.execPath, [command, ...given], {
+    encoding: "utf8",
+    cwd: folder,
+  });
 const expected = readFileSync(
   join(import.meta.dirname, "expected-output.txt"),
   "utf8",
@@ -50,4 +51,32 @@ it("does not touch a journal that is there already", limit, () => {
   const { status, stderr } = run(folder);
   expect([status, stderr.includes("there already")]).toEqual([1, true]);
   expect(readFileSync(path, "utf8")).toBe("mine");
+});
+
+it(
+  "takes an empty folder name as none, and leaves nothing behind",
+  limit,
+  () => {
+    const { stderr, stdout } = run("");
+    expect([stderr, stdout]).toEqual(["", expected]);
+    expect(readdirSync(folder)).toEqual([]);
+  },
+);
+
+it("lets one of two at once have a folder", limit, async () => {
+  const both = await Promise.all(
+    [1, 2].map(async () => {
+      const child = spawn(process.execPath, [command, folder]);
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (text) => (stdout += String(text)));
+      child.stderr.on("data", (text) => (stderr += String(text)));
+      await once(child, "close");
+      return { stdout, stderr };
+    }),
+  );
+  const [won, lost] = both.sort((a, b) => b.stdout.length - a.stdout.length);
+  expect(won).toEqual({ stdout: expected, stderr: "" });
+  expect(lost?.stdout).toBe("");
+  expect(lost?.stderr).toContain("there already");
 });

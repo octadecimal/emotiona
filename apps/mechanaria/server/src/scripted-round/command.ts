@@ -5,7 +5,7 @@
 //
 // With a folder, the journal stays in it as scripted-round.ndjson. Without one, it is in
 // a temporary folder that is deleted at the end.
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Data, Json } from "mechanaria-engine-core/contract";
@@ -96,16 +96,27 @@ function describe(record: StoredRecord): string {
     .trimEnd();
 }
 
+/** Makes the journal's file. Only one of two that try at once can. */
+function create(path: string) {
+  try {
+    writeFileSync(path, "", { flag: "wx" });
+  } catch (cause) {
+    if (!(cause instanceof Error && "code" in cause && cause.code === "EEXIST"))
+      throw cause;
+    throw new Error(
+      `${path} is there already. Delete it, or name another folder.`,
+      { cause },
+    );
+  }
+}
+
 const given = process.argv[2];
-const folder = given ?? mkdtempSync(join(tmpdir(), "mechanaria-"));
+// An empty name is no folder.
+const folder = given || mkdtempSync(join(tmpdir(), "mechanaria-"));
 const path = join(folder, "scripted-round.ndjson");
 try {
   if (given) mkdirSync(given, { recursive: true });
-  if (existsSync(path)) {
-    throw new Error(
-      `${path} is there already. Delete it, or name another folder.`,
-    );
-  }
+  create(path);
   await run(path);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
