@@ -81,6 +81,13 @@ def lockups(directory, mark, placement):
 
 
 def main():
+    slotbench = BRAND / "slotbench"
+    light = (slotbench / "mark-light.svg").read_bytes()
+    tile_clip = b'<clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath>'
+    (slotbench / "mark-light-bleed.svg").write_bytes(
+        light.replace(tile_clip, b"").replace(b'<g clip-path="url(#tile)">', b"<g>")
+    )
+
     animatica = animatica_wordmarks()
     for product in ("emotiona", "animatica", "mechanaria"):
         directory = BRAND / product

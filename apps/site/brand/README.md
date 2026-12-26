@@ -20,6 +20,7 @@ One disc split across two reels, a stop apart. The halves form an S.
 | --- | --- |
 | `slotbench/mark.svg` | The standard mark: cream on ink. App icons, favicons, avatars. |
 | `slotbench/mark-light.svg` | Ink on cream, for light and printed surfaces. |
+| `slotbench/mark-light-bleed.svg` | The light mark, square with no rounded corners, for platforms that mask the icon themselves. |
 | `slotbench/mark-bleed.svg` | Square with no rounded corners, for platforms that mask the icon themselves. |
 | `slotbench/glyph.svg` | The S with no tile. It takes the surrounding text colour. |
 | `slotbench/lockup-on-dark.svg`, `lockup-on-light.svg` | Mark and wordmark, for dark and light backgrounds. |
