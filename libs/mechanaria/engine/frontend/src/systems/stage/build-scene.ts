@@ -5,6 +5,7 @@ import { DrawnElement, DrawnPart } from "./drawn-part.ts";
 
 export interface BuiltScene {
   readonly container: Container;
+  /** Front first. What is in a group is in front of the group, which draws nothing. */
   readonly elements: ReadonlyMap<string, DrawnElement>;
 }
 
@@ -27,7 +28,9 @@ export function buildScene(
       scale: { x: placement.scaleX, y: placement.scaleY },
     });
     // The first child of a Pixi container is at the back.
-    for (const child of children.toReversed()) container.addChild(build(child));
+    for (const child of children.map(build).toReversed()) {
+      container.addChild(child);
+    }
     if (image) {
       const { x, y, width, height } = image.box;
       const texture = textures.get(image.id);
@@ -76,7 +79,7 @@ export function buildScene(
   };
 
   const inner = new Container({ position: scene.origin });
-  inner.addChild(...scene.elements.toReversed().map(build));
+  inner.addChild(...scene.elements.map(build).toReversed());
   const container = new Container();
   container.addChild(inner);
   return { container, elements };

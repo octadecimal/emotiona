@@ -32,8 +32,9 @@
       "studioWorkspace",
       "studioSources",
       "studioFixtures",
-      "{workspaceRoot}/libs/emotiona/consumer/src/**/*",
-      "{workspaceRoot}/libs/emotiona/consumer/package.json"
+      "{workspaceRoot}/libs/shared/emotiona-consumer/src/**/*",
+      "{workspaceRoot}/libs/shared/emotiona-consumer/package.json",
+      "{workspaceRoot}/apps/emotiona/runtime-packages.json"
     ]
   },
   "targets": {
@@ -47,7 +48,7 @@
     "lint": {
       "command": "eslint .",
       "cache": true,
-      "inputs": ["studioCheck"],
+      "inputs": ["studioCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
       "options": { "cwd": "apps/emotiona/studio" }
     },
@@ -72,6 +73,11 @@
     },
     "dev": {
       "command": "vite --strictPort",
+      "cache": false,
+      "options": { "cwd": "apps/emotiona/studio" }
+    },
+    "compare": {
+      "command": "node e2e/compare/run.ts",
       "cache": false,
       "options": { "cwd": "apps/emotiona/studio" }
     },

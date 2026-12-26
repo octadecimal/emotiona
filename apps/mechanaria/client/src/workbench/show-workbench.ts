@@ -9,8 +9,11 @@ import {
 /** The page has a `main` for the cards and an element with the role `log`. */
 export type WorkbenchOptions = Omit<LibraryCardOptions, "note">;
 
-/** Shows a card for every system and library, made from its descriptor alone. */
-export function showWorkbench(options: WorkbenchOptions) {
+/**
+ * Shows a card for every system and library, made from its descriptor alone. Returns how
+ * to add a line to its log.
+ */
+export function showWorkbench(options: WorkbenchOptions): Note {
   const { page, systems, scenes } = options;
   const main = page.querySelector("main");
   const log = page.querySelector("[role=log]");
@@ -31,4 +34,5 @@ export function showWorkbench(options: WorkbenchOptions) {
   for (const library of librariesToShow(all)) {
     main.append(libraryCard(library, all));
   }
+  return note;
 }

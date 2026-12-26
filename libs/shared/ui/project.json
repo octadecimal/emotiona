@@ -1,0 +1,56 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "shared-ui",
+  "tags": ["product:shared"],
+  "namedInputs": {
+    "uiWorkspace": [
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/pnpm-workspace.yaml",
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.nvmrc",
+      { "runtime": "node -v" }
+    ],
+    "uiSources": ["{projectRoot}/**/*", "!{projectRoot}/storybook-static/**/*"],
+    "uiCheck": ["uiWorkspace", "uiSources"]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["uiCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/shared/ui" }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["uiCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
+      "outputs": [],
+      "options": { "cwd": "libs/shared/ui" }
+    },
+    "typecheck": {
+      "command": "tsc --noEmit",
+      "cache": true,
+      "inputs": ["uiCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/shared/ui" }
+    },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["uiCheck"],
+      "outputs": [],
+      "options": { "cwd": "libs/shared/ui" }
+    },
+    "build": {
+      "command": "storybook build --quiet",
+      "cache": false,
+      "options": { "cwd": "libs/shared/ui" }
+    },
+    "dev": {
+      "command": "storybook dev --port 6006 --exact-port --no-open",
+      "cache": false,
+      "options": { "cwd": "libs/shared/ui" }
+    }
+  }
+}

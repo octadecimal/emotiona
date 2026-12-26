@@ -7,14 +7,19 @@
     "spinButton": {
       "title": "Spin button",
       "library": "mechanaria-button-frontend",
-      "version": "0.1.0"
+      "version": "0.1.0",
+      "settings": {
+        "name": "spin",
+        "activeWhile": "idle-and-presenting"
+      }
     },
     "lessBet": {
       "title": "Lower the bet",
       "library": "mechanaria-button-frontend",
       "version": "0.1.0",
       "settings": {
-        "step": -1
+        "name": "lessBet",
+        "step": "previous"
       }
     },
     "moreBet": {
@@ -22,7 +27,8 @@
       "library": "mechanaria-button-frontend",
       "version": "0.1.0",
       "settings": {
-        "step": 1
+        "name": "moreBet",
+        "step": "next"
       }
     },
     "balance": {
@@ -63,16 +69,25 @@
       "do": [
         {
           "block": "run",
-          "orchestration": "spin"
+          "orchestration": "spinOrSkip"
         }
       ]
     },
     "spinByKey": {
-      "title": "Spin with a key",
+      "title": "Spin with Space",
       "on": {
         "target": "input",
         "event": "spinPressed"
       },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "spinOrSkip"
+        }
+      ]
+    },
+    "spinOrSkip": {
+      "title": "Ask for a round, or skip the one that is shown",
       "do": [
         {
           "block": "if",
@@ -87,25 +102,37 @@
           },
           "then": [
             {
-              "block": "run",
-              "orchestration": "spin"
+              "block": "call",
+              "target": "network",
+              "trigger": "requestRound",
+              "with": {
+                "bet": {
+                  "from": "chosen.bet"
+                }
+              }
+            }
+          ],
+          "else": [
+            {
+              "block": "if",
+              "condition": {
+                "left": {
+                  "from": "lifecycle"
+                },
+                "is": "equal",
+                "right": {
+                  "value": "presenting"
+                }
+              },
+              "then": [
+                {
+                  "block": "call",
+                  "target": "input",
+                  "trigger": "skip"
+                }
+              ]
             }
           ]
-        }
-      ]
-    },
-    "spin": {
-      "title": "Ask for a round",
-      "do": [
-        {
-          "block": "call",
-          "target": "network",
-          "trigger": "requestRound",
-          "with": {
-            "bet": {
-              "from": "chosen.bet"
-            }
-          }
         }
       ]
     },
@@ -117,11 +144,8 @@
       },
       "do": [
         {
-          "block": "set",
-          "field": "chosen.bet",
-          "to": {
-            "from": "event.choice"
-          }
+          "block": "run",
+          "orchestration": "takeBet"
         }
       ]
     },
@@ -131,6 +155,28 @@
         "target": "moreBet",
         "event": "pressed"
       },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "takeBet"
+        }
+      ]
+    },
+    "correctBet": {
+      "title": "Take a bet that the session allows",
+      "on": {
+        "target": "moreBet",
+        "event": "choiceLost"
+      },
+      "do": [
+        {
+          "block": "run",
+          "orchestration": "takeBet"
+        }
+      ]
+    },
+    "takeBet": {
+      "title": "Take this bet",
       "do": [
         {
           "block": "set",

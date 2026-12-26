@@ -7,7 +7,7 @@ import {
   deriveSeedFromString,
   projectRoundTimeline,
   verifyArchive,
-} from "../../../../libs/emotiona/consumer/src/index";
+} from "../../../../libs/shared/emotiona-consumer/src/index";
 import { linesAuthoringJson } from "../src/model/lines-draft";
 import { prismClusters } from "../src/model/starters/prism-clusters";
 import { feasibilityPlan } from "../src/runs/feasibility-client";

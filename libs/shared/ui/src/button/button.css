@@ -1,0 +1,82 @@
+/* Quiet by default. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  padding: 0 var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-secondary);
+  font: var(--font-weight-medium) var(--text-body)/1 var(--font-sans);
+  cursor: pointer;
+}
+.button {
+  height: var(--control-height);
+  white-space: nowrap;
+}
+.button svg {
+  flex: none;
+}
+.button:hover {
+  background: var(--color-raised);
+  color: var(--color-foreground);
+}
+.button-primary {
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: var(--font-weight-bold);
+}
+.button-primary:hover {
+  background: var(--color-action-hover);
+  color: var(--color-action-ink);
+}
+.button-secondary {
+  border-color: var(--color-line-strong);
+  background: var(--color-raised);
+  color: var(--color-foreground);
+}
+.button-secondary:hover {
+  background: var(--color-raised-hover);
+}
+.button-danger,
+.button-danger:hover {
+  border-color: var(--color-danger);
+  background: none;
+  color: var(--color-danger);
+  font-weight: var(--font-weight-bold);
+}
+@media (max-width: 640px) {
+  .button {
+    padding-inline: var(--space-16);
+  }
+}
+.button-icon {
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+}
+/* The same size at every width: the study it comes from has no phone layout. */
+.button-small {
+  height: var(--control-height-small);
+  min-height: var(--control-height-small);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-menu-item);
+  font-size: var(--text-label);
+}
+.button-small.button-icon {
+  width: var(--control-height-small);
+  padding: 0;
+}
+.button:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.42;
+  pointer-events: none;
+}
+.button-primary:is(:disabled, [aria-disabled="true"]) {
+  background: var(--color-raised);
+  border-color: var(--color-line);
+  color: var(--color-muted);
+  opacity: 1;
+}

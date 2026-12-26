@@ -102,7 +102,8 @@ export function nxIn(cwd) {
   const nxBin = fileURLToPath(import.meta.resolve('nx'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^NX_(BASE|HEAD)$/i.test(name)));
   const run = async (...args) => (await runFile(process.execPath, [nxBin, ...args], {
-    cwd, maxBuffer, env: { ...env, NX_DAEMON: 'false', NX_NO_CLOUD: 'true', FORCE_COLOR: '0' },
+    // Without isolation, no process starts for each plugin, which saves about a third of every call.
+    cwd, maxBuffer, env: { ...env, NX_DAEMON: 'false', NX_ISOLATE_PLUGINS: 'false', NX_NO_CLOUD: 'true', FORCE_COLOR: '0' },
   })).stdout;
   return {
     async projects() {

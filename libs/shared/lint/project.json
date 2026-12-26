@@ -1,0 +1,53 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "shared-lint",
+  "tags": ["product:shared"],
+  "namedInputs": {
+    "lintPackage": [
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/tsconfig.base.json",
+      "{workspaceRoot}/.nvmrc",
+      {
+        "runtime": "node -v"
+      }
+    ]
+  },
+  "targets": {
+    "format": {
+      "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["lintPackage"],
+      "outputs": [],
+      "options": {
+        "cwd": "libs/shared/lint"
+      }
+    },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["lintPackage"],
+      "outputs": [],
+      "options": {
+        "cwd": "libs/shared/lint"
+      }
+    },
+    "typecheck": {
+      "command": "tsc",
+      "cache": true,
+      "inputs": ["lintPackage"],
+      "outputs": [],
+      "options": {
+        "cwd": "libs/shared/lint"
+      }
+    },
+    "test": {
+      "command": "node --test \"src/**/*.test.ts\"",
+      "cache": true,
+      "inputs": ["lintPackage"],
+      "outputs": [],
+      "options": {
+        "cwd": "libs/shared/lint"
+      }
+    }
+  }
+}

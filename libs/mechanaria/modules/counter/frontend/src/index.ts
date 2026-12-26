@@ -5,6 +5,11 @@ import { audio } from "mechanaria-engine-core/systems/frontend/audio";
 import { stage } from "mechanaria-engine-core/systems/frontend/stage";
 import descriptor from "./descriptor.json" with { type: "json" };
 
+// As the value of a label looks, because the two stand side by side.
+const look = { size: 34, color: "#ffffff" };
+/** What a long amount leaves free at each side of its element. */
+const margin = 12;
+
 interface Count {
   /** Stops it where it is, and never says that it finished. */
   readonly stop: () => void;
@@ -19,8 +24,12 @@ export const counter = defineModule(descriptor, (context, descriptor) => {
   const tick = context.system(audio).sound(references["tick"]);
   const value = context.system(stage).element(references["value"]);
   const text = value?.attachText({
-    size: value.rest.height * 0.6,
-    color: "#ffffff",
+    ...look,
+    within: {
+      ...value.rest,
+      x: value.rest.x + margin,
+      width: value.rest.width - 2 * margin,
+    },
   });
 
   let shown = 0n;

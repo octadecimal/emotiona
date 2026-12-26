@@ -31,7 +31,7 @@
       "dependsOn": ["types"],
       "command": "eslint .",
       "cache": true,
-      "inputs": ["siteCheck"],
+      "inputs": ["siteCheck", "{workspaceRoot}/libs/shared/lint/**/*"],
       "outputs": [],
       "options": { "cwd": "apps/site" }
     },
