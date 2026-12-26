@@ -35,21 +35,21 @@ interface Branch {
   stop: () => void;
 }
 
+/** Takes a branch past the step it is at. Only the first use for a step counts. */
+type GoOn = (carried?: Data) => void;
+
 /** A trigger that a run called. It is forgotten when the run ends or its branch is cancelled. */
 interface Call {
-  readonly by: Branch;
+  /** The branch that made it, or that waits for it after that one was cancelled. */
+  by: Branch;
   readonly running: Running;
+  /** The event that finishes the trigger. */
+  readonly finishes: string;
   settled: boolean;
   cancelled: boolean;
-  /** Only for a call that nothing waited for, until a `wait-for-event` asks for it. */
-  finish: Finish | undefined;
-}
-
-interface Finish {
-  readonly event: string;
-  /** What the event carried, once it was announced. */
+  /** What the finishing event carried, until a block has waited for it. */
   data: Data | undefined;
-  readonly stop: () => void;
+  waiter: { readonly branch: Branch; readonly goOn: GoOn } | undefined;
 }
 
 export function createRunner({
@@ -68,11 +68,6 @@ export function createRunner({
 
   const callsWithin = (branch: Branch) =>
     [...calls].filter(({ by }) => isWithin(by, branch));
-
-  const forget = (call: Call) => {
-    call.finish?.stop();
-    calls.delete(call);
-  };
 
   /** Snaps what is due, except a module that a run is still waiting for. */
   const snapUnused = () => {
@@ -93,9 +88,14 @@ export function createRunner({
   const cancel = (branches: readonly Branch[]) => {
     for (const branch of branches) end(branch);
     for (const call of branches.flatMap(callsWithin)) {
-      call.cancelled = true;
-      forget(call);
       unsnapped.add(call.running);
+      if (call.waiter) {
+        // A branch that goes on waits for it, so it is that one's call from here.
+        call.by = call.waiter.branch;
+      } else {
+        call.cancelled = true;
+        calls.delete(call);
+      }
     }
     snapUnused();
   };
@@ -117,22 +117,29 @@ export function createRunner({
 
       /** Takes a branch through its steps, for as long as it is not over. */
       const follow = (branch: Branch, steps: Steps, then: () => void) => {
-        let turn = 0;
         const go = (data?: Data) => {
           if (branch.over) return;
-          turn += 1;
-          const mine = turn;
           try {
             for (;;) {
+              branch.stop();
+              branch.stop = () => {};
               const next = steps.next(data);
               if (next.done) break;
-              data = undefined;
-              // Whatever a step waits for can take the branch further only once.
-              const goOn = (carried?: Data) => {
-                if (turn === mine) go(carried);
-              };
-              if (perform(branch, next.value, goOn) === "waits") return;
-              if (branch.over) return;
+
+              // A step that is done at once goes on in this loop, not in a call inside
+              // a call, so that a long list cannot fill the stack.
+              let starting = true;
+              let gone = false;
+              perform(branch, next.value, (carried) => {
+                if (gone) return;
+                gone = true;
+                if (starting) data = carried;
+                else go(carried);
+              });
+              starting = false;
+              // The step itself may have caused a cancel, before it could be stopped.
+              if (branch.over) branch.stop();
+              if (!gone || branch.over) return;
             }
           } catch (failure) {
             fail(failure);
@@ -144,38 +151,49 @@ export function createRunner({
         go();
       };
 
-      const perform = (
-        branch: Branch,
-        step: Step,
-        goOn: (data?: Data) => void,
-      ): "done" | "waits" => {
+      const perform = (branch: Branch, step: Step, goOn: GoOn): void => {
         switch (step.do) {
           case "set":
             model.write(step.field, step.value);
-            return "done";
-          case "call":
-            call(branch, step, goOn);
-            return step.wait ? "waits" : "done";
-          case "hear":
-            hear(branch, step, goOn);
-            return "waits";
+            goOn();
+            break;
+          case "call": {
+            const made = call(branch, step);
+            if (step.wait) waitFor(made, branch, goOn);
+            else goOn();
+            break;
+          }
+          case "hear": {
+            const { running, event } = step;
+            const made = callsWithin(root).find((earlier) =>
+              isOpen(earlier, running, event),
+            );
+            if (made) {
+              waitFor(made, branch, goOn);
+              break;
+            }
+            branch.stop = running.listen((announced, data) => {
+              if (announced === event) goOn(data);
+            });
+            break;
+          }
           case "wait":
             branch.stop = clock.after(step.ms, () => goOn());
-            return "waits";
+            break;
           case "together": {
             let left = step.branches.length;
             split(branch, step.branches, () => {
               left -= 1;
               if (left === 0) goOn();
             });
-            return "waits";
+            break;
           }
           case "first-of":
             split(branch, step.branches, (branches) => {
               cancel(branches.filter(({ over }) => !over));
               goOn();
             });
-            return "waits";
+            break;
         }
       };
 
@@ -194,27 +212,23 @@ export function createRunner({
 
       const call = (
         by: Branch,
-        {
-          running,
-          trigger,
-          data,
-          finishes,
-          wait,
-        }: Extract<Step, { do: "call" }>,
-        goOn: (data: Data) => void,
-      ) => {
+        { running, trigger, data, finishes }: Extract<Step, { do: "call" }>,
+      ): Call => {
         const made: Call = {
           by,
           running,
+          finishes,
           settled: false,
           cancelled: false,
-          finish: wait ? undefined : listenFor(running, finishes),
+          data: undefined,
+          waiter: undefined,
         };
         calls.add(made);
         running.call(trigger, data).then(
           (carried) => {
             made.settled = true;
-            if (wait) goOn(carried);
+            if (made.waiter) made.waiter.goOn(carried);
+            else made.data = carried;
             snapUnused();
           },
           (failure: unknown) => {
@@ -229,35 +243,24 @@ export function createRunner({
           unsnapped.add(running);
           snapUnused();
         }
+        return made;
       };
 
-      const hear = (
-        branch: Branch,
-        { running, event }: Extract<Step, { do: "hear" }>,
-        goOn: (data: Data) => void,
-      ) => {
-        const earlier = callsWithin(root).find(
-          (made) => made.running === running && made.finish?.event === event,
-        );
-        const finish = earlier?.finish;
-        if (earlier) {
-          finish?.stop();
-          earlier.finish = undefined;
-        }
-        if (finish?.data) {
-          goOn(finish.data);
+      /** Waits for the end of this one call, whatever else ends with the same event. */
+      const waitFor = (made: Call, branch: Branch, goOn: GoOn) => {
+        if (made.data) {
+          goOn(made.data);
+          made.data = undefined;
           return;
         }
-        const stop = running.listen((announced, data) => {
-          if (announced !== event) return;
-          stop();
-          goOn(data);
-        });
-        branch.stop = stop;
+        made.waiter = { branch, goOn };
+        branch.stop = () => {
+          made.waiter = undefined;
+        };
       };
 
       follow(root, stepsOf(name, scope, model, given), () => {
-        callsWithin(root).forEach(forget);
+        for (const made of callsWithin(root)) calls.delete(made);
         snapUnused();
         settle("finished");
       });
@@ -279,6 +282,7 @@ function createBranch(parent?: Branch): Branch {
 }
 
 function end(branch: Branch): void {
+  if (branch.over) return;
   branch.over = true;
   branch.stop();
 }
@@ -288,13 +292,12 @@ function isWithin(branch: Branch | undefined, outer: Branch): boolean {
   return false;
 }
 
-/** Listens for the event that finishes a trigger, from before the trigger is called. */
-function listenFor(running: Running, event: string): Finish {
-  const stop = running.listen((announced, data) => {
-    if (announced !== event) return;
-    finish.data = data;
-    stop();
-  });
-  const finish: Finish = { event, data: undefined, stop };
-  return finish;
+/** Whether this trigger still has an end that no block has waited for. */
+function isOpen(call: Call, running: Running, event: string): boolean {
+  return (
+    call.running === running &&
+    call.finishes === event &&
+    !call.waiter &&
+    (!call.settled || call.data !== undefined)
+  );
 }
