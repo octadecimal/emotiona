@@ -65,6 +65,7 @@ export async function makeRepository(content?: string) {
 export async function startServer(
   options: Parameters<typeof gameFile>[0],
   host: string | boolean = "127.0.0.1",
+  port = 0,
 ) {
   const server = await createServer({
     configFile: false,
@@ -72,7 +73,7 @@ export async function startServer(
     logLevel: "silent",
     optimizeDeps: { noDiscovery: true },
     plugins: [gameFile(options)],
-    server: { host, port: 0, watch: null },
+    server: { host, port, strictPort: true, watch: null },
   });
   onTestFinished(() => server.close());
   await server.listen();

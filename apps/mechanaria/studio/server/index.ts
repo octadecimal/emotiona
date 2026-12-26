@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer } from "node:net";
 import { relative } from "node:path";
 import type { Plugin } from "vite";
 import { endpoint } from "./endpoint.ts";
@@ -37,8 +39,9 @@ export function gameFile({
         );
       } else {
         // Servers with different ports can run side by side, each with its own copy.
-        const name = String(config.server.port);
-        const copy = await freshCopy(original.path, copies, name);
+        const { port } = config.server;
+        await expectFree(port);
+        const copy = await freshCopy(original.path, copies, String(port));
         game = await openGameFile(repository, copy);
         config.logger.info(
           `Opened a fresh copy: ${shown(copy)}\nSaving does not change ${shown(original.path)}`,
@@ -51,4 +54,12 @@ export function gameFile({
       );
     },
   };
+}
+
+/** Vite takes the port only later, when the copy of who has it would be gone. */
+async function expectFree(port: number): Promise<void> {
+  const probe = createServer().listen(port, "127.0.0.1");
+  await once(probe, "listening");
+  probe.close();
+  await once(probe, "close");
 }

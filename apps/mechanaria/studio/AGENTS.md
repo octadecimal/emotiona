@@ -20,4 +20,5 @@ Run these from the repository root. Without `--output-style=static`, Nx can hide
 
 - `server` is part of Vite's development server and is in no build. The page may not import it.
 - It writes one file, which is fixed when it starts. Do not add a request that names a path, a host that it answers to, or a way around the checks in [endpoint.ts](server/endpoint.ts). A test must fail without each check.
+- After a change to `server` or `vite.config.mjs`, start `dev` again yourself. Vite's own restart is refused, because it would delete what the copy holds.
 - The page reads and saves through [storage.ts](src/storage.ts).

@@ -355,6 +355,20 @@ it("makes no copy through a folder that is a link", async () => {
   expect(await readdir(join(outside, "0"))).toEqual(["keep.txt"]);
 });
 
+it("leaves the copy of a studio that is running on the same port", async () => {
+  const place = await makeRepository();
+  const { port } = await startServer({ ...place, copies: undefined });
+  const copy = join(place.copies, String(port), "game.json");
+  await mkdir(join(place.copies, String(port)), { recursive: true });
+  await writeFile(copy, "What the running studio has saved.");
+  await expect(startServer(place, "127.0.0.1", port)).rejects.toThrow(
+    "already in use",
+  );
+  expect(await readFile(copy, "utf8")).toBe(
+    "What the running studio has saved.",
+  );
+});
+
 it("does not copy one of its own copies, which the start would delete", async () => {
   const place = await makeRepository();
   await saveInCopy(place, "First");
