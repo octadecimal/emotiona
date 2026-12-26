@@ -1,5 +1,5 @@
-import { open, truncate } from "node:fs/promises";
-import { dirname } from "node:path";
+import { open, type FileHandle } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import type { RunningSystem } from "mechanaria-engine-core/contract";
 import {
   runStorage,
@@ -23,7 +23,9 @@ export interface Journal extends RunningSystem<Storage> {
  * process at a time may have it open. Rejects when a line is damaged, and then changes
  * nothing.
  */
-export async function openJournal(path: string): Promise<Journal> {
+export async function openJournal(given: string): Promise<Journal> {
+  // Resolved once, so that a change of the working directory leads nowhere else.
+  const path = resolve(given);
   const file = await open(path, "a+");
   let letGo = () => Promise.resolve();
   const close = async () => {
@@ -37,7 +39,7 @@ export async function openJournal(path: string): Promise<Journal> {
       await file.readFile(),
     );
     // A new record must start on a line of its own.
-    if (cutShort) await truncate(path, cutShort.from);
+    if (cutShort) await cut(path, file, cutShort.from);
     if (needsNewline) await file.appendFile("\n");
     // Also flushes what the last process wrote and had no time to flush.
     await file.sync();
@@ -54,6 +56,25 @@ export async function openJournal(path: string): Promise<Journal> {
   } catch (error) {
     await close();
     throw error;
+  }
+}
+
+/**
+ * Cuts the end off a file that is open to add to, which on Windows may not cut. So it
+ * takes a second handle, and only when the path still leads to the same file.
+ */
+async function cut(path: string, file: FileHandle, from: number) {
+  const second = await open(path, "r+");
+  try {
+    const [one, two] = await Promise.all(
+      [file, second].map((handle) => handle.stat({ bigint: true })),
+    );
+    if (one?.dev !== two?.dev || one?.ino !== two?.ino) {
+      throw new Error(`${path} was replaced while it was read.`);
+    }
+    await second.truncate(from);
+  } finally {
+    await second.close();
   }
 }
 

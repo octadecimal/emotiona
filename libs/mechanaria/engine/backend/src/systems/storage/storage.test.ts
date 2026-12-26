@@ -3,9 +3,12 @@ import { once } from "node:events";
 import {
   appendFileSync,
   linkSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
@@ -41,6 +44,13 @@ const restart = async () => {
   for (const journal of opened.splice(0)) await journal.close();
   return start();
 };
+/** What every open file does, to watch it or to step in. */
+const handles = async () => {
+  const handle = await open(path, "a");
+  await handle.close();
+  return Object.getPrototypeOf(handle) as FileHandle;
+};
+const turn = () => new Promise((resolve) => setImmediate(resolve));
 const note = (text: string): StoredRecord => ({
   module: "notes",
   version: 1,
@@ -65,29 +75,31 @@ describe("the journal", () => {
 
   it("is flushed to the disk before a record counts", async () => {
     const { system } = await start();
-    const handle = await open(path);
-    const files = Object.getPrototypeOf(handle) as FileHandle;
-    await handle.close();
-    const steps: string[] = [];
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const { appendFile, sync } = files;
-    vi.spyOn(files, "appendFile").mockImplementation(async function (
-      this: FileHandle,
-      ...given
-    ) {
-      await appendFile.apply(this, given);
-      steps.push("written");
-    });
-    const flush = vi.spyOn(files, "sync").mockImplementation(async function (
-      this: FileHandle,
-    ) {
-      await sync.apply(this);
-      steps.push("flushed");
-    });
-    await system.append(note("a"));
-    steps.push("told");
-    expect(steps).toEqual(["written", "flushed", "told"]);
+    const files = await handles();
+    const write = vi.spyOn(files, "appendFile");
+    const flush = vi.spyOn(files, "sync");
+    let written = () => {};
+    let flushed = () => {};
+    write.mockReturnValueOnce(new Promise((resolve) => (written = resolve)));
+    flush.mockReturnValueOnce(new Promise((resolve) => (flushed = resolve)));
+    let told = false;
+    const added = system.append(note("a")).then(() => (told = true));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    await turn();
+    expect(flush).not.toHaveBeenCalled();
+    written();
+    await vi.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
+    await turn();
+    expect(told).toBe(false);
+    flushed();
+    await added;
+  });
 
+  it("adds nothing more after a flush that failed", async () => {
+    const { system } = await start();
+    await system.append(note("a"));
+    const files = await handles();
+    const flush = vi.spyOn(files, "sync");
     flush.mockRejectedValueOnce(new Error("EIO"));
     await expect(system.append(note("b"))).rejects.toThrow("EIO");
     await expect(system.append(note("c"))).rejects.toThrow("next start");
@@ -139,6 +151,53 @@ describe("a last line that a stop cut short", () => {
     expect(journal.cutShort).toBeUndefined();
     await journal.system.append(note("c"));
     expect(file()).toBe(line("a") + line("b") + line("c"));
+  });
+});
+
+describe("a path that leads elsewhere once the file is read", () => {
+  /** Runs right after the start has read the file, before it cuts anything. */
+  const afterReading = async (run: () => void) => {
+    const files = await handles();
+    const { size } = statSync(path);
+    vi.spyOn(files, "readFile").mockImplementationOnce(() => {
+      const bytes = readFileSync(path);
+      expect(bytes).toHaveLength(size);
+      run();
+      return Promise.resolve(bytes);
+    });
+  };
+  const mine = line("a") + line("lost").slice(0, 20);
+  const other = line("x").repeat(9);
+
+  it("cuts nothing when another file has taken its place", async () => {
+    writeFileSync(path, mine);
+    const moved = join(folder, "moved.ndjson");
+    await afterReading(() => {
+      renameSync(path, moved);
+      writeFileSync(path, other);
+    });
+    await expect(start()).rejects.toThrow("replaced");
+    expect(file()).toBe(other);
+    expect(readFileSync(moved, "utf8")).toBe(mine);
+  });
+
+  it("cuts the file it read when the working directory changes", async () => {
+    writeFileSync(path, mine);
+    const elsewhere = join(folder, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "journal.ndjson"), other);
+    const before = process.cwd();
+    try {
+      process.chdir(folder);
+      await afterReading(() => process.chdir(elsewhere));
+      const journal = await openJournal("journal.ndjson");
+      opened.push(journal);
+      expect(journal.cutShort?.line).toBe(2);
+    } finally {
+      process.chdir(before);
+    }
+    expect(file()).toBe(line("a"));
+    expect(readFileSync(join(elsewhere, "journal.ndjson"), "utf8")).toBe(other);
   });
 });
 
