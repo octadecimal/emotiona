@@ -37,12 +37,12 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  overflow: hidden;
   color: var(--color-secondary);
   font-size: 12px;
   white-space: nowrap;
 }
 
+/* What does not fit even without the detail is scrolled to, not cut off. */
 .round-step > * {
   flex: none;
 }
@@ -70,10 +70,6 @@
 
 .round-word {
   color: var(--color-muted);
-}
-
-.round-step .ui-orchestration-button:focus-visible {
-  outline-offset: -2px;
 }
 
 /* One that no view can open is not a button. */

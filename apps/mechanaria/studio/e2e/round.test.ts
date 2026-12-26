@@ -138,17 +138,25 @@ test("the winning round plays to its end, where shown equals settled", async ({
   expect(errors).toEqual([]);
 });
 
-test("at the narrowest width the detail shortens and the link does not", async ({
+test("at the narrowest width the detail shortens and no link is cut off", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto("/");
-  await page.getByRole("button", { name: /^Step 9,/ }).click();
   const link = page.locator(".round-step .ui-orchestration-button");
-  await expect(link).toBeVisible();
-  expect(
-    await link
-      .locator("span")
-      .evaluate((label) => label.scrollWidth <= label.clientWidth),
-  ).toBe(true);
+  for (const step of [9, 12]) {
+    await page
+      .getByRole("button", { name: new RegExp(`^Step ${step},`) })
+      .click();
+    // Only the dock is scrolled, as far as it goes. A clipped box would stay clipped.
+    await page.getByRole("tabpanel", { name: "Round" }).evaluate((panel) => {
+      panel.scrollLeft = panel.scrollWidth;
+    });
+    await expect(link).toBeInViewport({ ratio: 0.99 });
+    expect(
+      await link
+        .locator("span")
+        .evaluate((label) => label.scrollWidth <= label.clientWidth),
+    ).toBe(true);
+  }
 });
