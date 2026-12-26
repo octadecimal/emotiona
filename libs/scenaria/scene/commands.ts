@@ -168,6 +168,9 @@ function write(scene: BuiltScene, element: Element, siblings: string[], { edit, 
   switch (type) {
     case 'SetGridOpening': {
       if (element.kind !== 'reels' || !scene.grid.maskId) throw new SceneConflict('Expected reels with a mask');
+      if (edit.opening.width < scene.grid.columns || edit.opening.height < scene.grid.rows) {
+        throw new SceneConflict('Grid opening must have room for every column and row');
+      }
       const { opening } = scene.grid;
       scene.grid.opening = edit.opening;
       return { type, opening };

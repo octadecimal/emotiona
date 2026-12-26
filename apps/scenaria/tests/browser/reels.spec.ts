@@ -320,7 +320,7 @@ test('the fitted grid follows undo, redo, reopening and history restore', async 
 test('Fit grid explains a worker connection failure until the page reloads', async ({ page }) => {
   const worker = '**/grid-fit.worker-*.js';
   await withEditor(page, /grid needs fitting/, async () => {
-    const message = page.getByText("Couldn't check whether the grid fits. Reload the page to try again.");
+    const message = page.getByText('Couldn’t check whether the grid fits. Reload the page to try again.');
     await expect(message).toBeVisible();
     await expect(button(page, 'Fit grid')).toHaveCount(0);
     await page.unroute(worker);

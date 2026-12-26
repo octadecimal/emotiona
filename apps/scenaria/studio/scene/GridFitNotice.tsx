@@ -31,7 +31,7 @@ export function GridFitNotice({ gridKey, size: { width, height }, pixels, visibl
   const result = answer?.pixels === pixels ? answer.result : undefined;
   if (!visible) return null;
   if (result?.kind === 'worker-error') return <div className="scene-grid-fit">
-    <p role="status">Couldn't check whether the grid fits. Reload the page to try again.</p>
+    <p role="status">Couldn’t check whether the grid fits. Reload the page to try again.</p>
   </div>;
   if (result?.kind !== 'misfit') return null;
   return <div className="scene-grid-fit">

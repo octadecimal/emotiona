@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import sharp from 'sharp';
+import { ZodError } from 'zod';
 import { renderBuild } from '../worker/build.ts';
 import { backupPoint, restorePoint, validateInventory, type PrivateStore } from '../hosted/recovery.ts';
 import { artworkStore } from '../../../libs/scenaria/artwork/index.ts';
@@ -12,9 +14,10 @@ import { appMigrations } from '../../../libs/scenaria/migrations/index.ts';
 import { openDatabase } from '../../../libs/scenaria/persistence/src/index.ts';
 import { createProject, insertAccount, projectMigrations } from '../../../libs/scenaria/projects/index.ts';
 import { frozen, requestRefinement } from '../../../libs/scenaria/refinements/index.ts';
-import { editScene, initialize, openScene, restore, RevisionMissing } from '../../../libs/scenaria/revisions/index.ts';
-import { composite, drawScene, EditCommand, ReelMaskError } from '../../../libs/scenaria/scene/index.ts';
-import { syntheticImages } from '../../../libs/scenaria/testing/index.ts';
+import { editScene, initialize, openScene, restore, RevisionConflict, RevisionMissing } from '../../../libs/scenaria/revisions/index.ts';
+import { restoreScene, sameJson } from '../../../libs/scenaria/revisions/changes.ts';
+import { composite, drawScene, EditCommand, LockError, ReelMaskError, SceneConflict, type Edit } from '../../../libs/scenaria/scene/index.ts';
+import { layerScene, syntheticImages } from '../../../libs/scenaria/testing/index.ts';
 import { badMasks, readBack } from './slot-fixture.ts';
 import { seedArtwork } from './revision-fixture.ts';
 
@@ -48,12 +51,79 @@ async function fixture(t: TestContext, maskSize = size, picture?: Buffer) {
   [{ id, bytes: await sharp(syntheticImages().get('left-1'), { raw: { width: 40, height: 80, channels: 4 } }).png().toBuffer() },
     { id: 'reel-mask', bytes }]);
   const scope = { ownerId, projectId };
-  const start = (maskId: string) => {
-    command.document.grid = { ...command.document.grid, maskId };
+  const start = (maskId?: string) => {
+    if (maskId !== undefined) command.document.grid.maskId = maskId;
     return db.write(tx => initialize(tx, scope, plan, command, 'prompt')).scene;
   };
   return { db, dir, scope, store, start, alternate };
 }
+
+const fittedOpening = { x: 66, y: 30, width: 188, height: 126 };
+const fitEdit = { type: 'SetGridOpening', opening: fittedOpening } satisfies Edit;
+
+void test('the server rejects invalid or incompatible grid edits', async t => {
+  const { db, scope, start } = await fixture(t);
+  const first = start('reel-mask');
+  const command = { commandId: 'invalid-grid', expectedRevision: first.revisionId, target: 'reels', edit: fitEdit };
+  const attempt = (input: EditCommand) => db.write(tx => editScene(tx, scope, input));
+  for (const [name, input] of Object.entries({
+    'other target': { ...command, target: 'left' },
+    'mismatched expected opening': { ...command, expected: fitEdit },
+    'out of bounds': { ...command, edit: { ...fitEdit, opening: { ...fittedOpening, x: size.width } } },
+    'fewer pixels than columns': { ...command, edit: { ...fitEdit, opening: { ...fittedOpening, width: 1 } } },
+    'fewer pixels than rows': { ...command, edit: { ...fitEdit, opening: { ...fittedOpening, height: 1 } } },
+  })) assert.throws(() => attempt(input), RevisionConflict, name);
+  for (const opening of [{ ...fittedOpening, x: 66.5 }, { ...fittedOpening, extra: true }]) {
+    assert.throws(() => attempt({ ...command, edit: { ...fitEdit, opening } }), ZodError);
+  }
+  const maskless = await fixture(t);
+  const { revisionId } = maskless.start();
+  assert.throws(() => maskless.db.write(tx => editScene(tx, maskless.scope, { ...command, expectedRevision: revisionId })), RevisionConflict);
+  assert.deepEqual(db.read(tx => openScene(tx, scope)).scene, first);
+});
+
+void test('history restores grid and layer edits in both directions and honors locks and grid identity', () => {
+  const before = layerScene();
+  const after = structuredClone(before);
+  after.grid.opening = { ...after.grid.opening, x: after.grid.opening.x + 1, width: after.grid.opening.width - 1 };
+  after.layouts.landscape.placements.foreground!.visible = false;
+  const apply = (from: typeof before, to: typeof before) => restoreScene(from, to, sameJson, 'restore', randomUUID);
+  for (const [from, to] of [[before, after], [after, before]] as const) {
+    const { scene, changes } = apply(from, to);
+    assert.deepEqual(changes.map(change => change.edit.type), ['SetGridOpening', 'SetVisibility']);
+    assert.deepEqual(scene, { ...to, revisionId: scene.revisionId });
+  }
+  for (const change of ['mask', 'symbols', 'maskless'] as const) {
+    const from = structuredClone(before);
+    const to = structuredClone(after);
+    if (change === 'mask') to.grid.maskId = 'other-mask';
+    if (change === 'symbols') to.grid.symbols[0] = 'other-symbol';
+    if (change === 'maskless') { delete from.grid.maskId; delete to.grid.maskId; }
+    assert.throws(() => apply(from, to), SceneConflict, change);
+  }
+  for (const id of ['reels', 'machine']) {
+    const locked = structuredClone(before);
+    locked.hierarchy.elements.find(element => element.id === id)!.lock = 'layout';
+    assert.throws(() => apply(locked, after), LockError, id);
+  }
+});
+
+void test('a grid edit rebases over a layer edit, conflicts with another grid edit, and verifies its receipt', async t => {
+  const { db, scope, start } = await fixture(t);
+  const first = start('reel-mask');
+  const command = { commandId: 'fit-grid', expectedRevision: first.revisionId, target: 'reels', edit: fitEdit };
+  const apply = (input: EditCommand) => db.write(tx => editScene(tx, scope, input));
+  apply({ ...command, commandId: 'hide-left', target: 'left', edit: { type: 'SetVisibility', visible: false } });
+  const result = apply(command);
+  assert.equal(result.rebased, true);
+  assert.equal(result.scene.layouts.landscape.placements.left?.visible, false);
+  assert.deepEqual(result.scene.grid.opening, fittedOpening);
+  assert.throws(() => apply({ ...command, commandId: 'competing-fit',
+    edit: { ...fitEdit, opening: { ...fittedOpening, x: 67 } } }), RevisionConflict);
+  validateInventory(db);
+  db.write(tx => tx.run("UPDATE scene_receipts SET inverse=json_set(inverse,'$.expected.opening.x',67) WHERE command='fit-grid'"));
+  assert.throws(() => validateInventory(db), RevisionMissing);
+});
 
 void test('a grid placement and its undo survive backup, replay, and history restore', async t => {
   const { db, dir, scope, start } = await fixture(t);
