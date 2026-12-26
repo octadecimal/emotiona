@@ -1,3 +1,4 @@
+import { fieldClassName } from "@slotbench/ui/field";
 import { Button, IconButton, buttonClassName } from "@slotbench/ui/button";
 import { panelClassName } from "@slotbench/ui/panel";
 import { InspectorTabs } from "../stage-kit/inspector-tabs";
@@ -124,7 +125,7 @@ function RunSelector({
       disabled={disabled}
       className={
         readiness
-          ? "ui-field studio-export-readiness-picker"
+          ? fieldClassName("studio-export-readiness-picker")
           : "studio-export-select"
       }
       data-empty={!run || undefined}
