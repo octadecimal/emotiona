@@ -100,6 +100,7 @@
     :not(
       .ui-toggle,
       .ui-field,
+      .ui-chip,
       .ui-menu-item,
       .ui-segments > *,
       .ui-strip > *,
@@ -196,6 +197,7 @@
     :not(
       .ui-field,
       .ui-toggle,
+      .ui-chip,
       .ui-menu-item,
       .ui-segments > *,
       .ui-segmented > *,

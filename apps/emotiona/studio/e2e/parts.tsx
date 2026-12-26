@@ -1,7 +1,7 @@
 import "@fontsource-variable/inter";
 import { createRoot } from "react-dom/client";
 import { Button, IconButton } from "@slotbench/ui/button";
-import { Chip, Dot } from "@slotbench/ui/chip";
+import { Chip, chipClassName, Dot } from "@slotbench/ui/chip";
 import { ConfirmDialog, Dialog } from "@slotbench/ui/dialog";
 import { EmptyState } from "@slotbench/ui/empty-state";
 import { ErrorState } from "@slotbench/ui/error-state";
@@ -49,7 +49,15 @@ const choices = {
   value: "s",
   onChange: noop,
 };
-const dialog = { open: true, title: "Remove?", description: "Check first." };
+// New game and confirmation dialogs mark both portal elements this way.
+const marker = { "data-studio-dialog": query.has("studio") ? "" : undefined };
+const dialog = {
+  open: true,
+  title: "Remove?",
+  description: "Check first.",
+  dialogProps: marker,
+  backdropProps: marker,
+};
 
 function Parts() {
   switch (query.get("surface")) {
@@ -59,7 +67,7 @@ function Parts() {
           <MenuTrigger asChild>
             <Button>Menu</Button>
           </MenuTrigger>
-          <MenuContent>
+          <MenuContent className={main.className}>
             <MenuItem>
               Save<MenuKey>S</MenuKey>
             </MenuItem>
@@ -86,7 +94,7 @@ function Parts() {
       );
     default:
       return (
-        <div className="ui-body">
+        <>
           <Button>Quiet</Button>
           <Button variant="primary">Save</Button>
           <Button variant="secondary">Cancel</Button>
@@ -108,8 +116,10 @@ function Parts() {
           <Segmented {...choices} />
           <Tabs {...choices} tabsId="sizes" appearance="underline" />
           <Panel>
-            <PanelHeader>Title</PanelHeader>
-            <PanelBody>
+            <PanelHeader>
+              <span className="ui-heading">Title</span>
+            </PanelHeader>
+            <PanelBody style={{ display: "flex", flexWrap: "wrap" }}>
               <Chip>
                 <Dot />
                 Idle
@@ -118,6 +128,13 @@ function Parts() {
               <Chip variant="good">Ready</Chip>
               <Chip variant="outline">New</Chip>
               <Chip variant="danger">Failed</Chip>
+              <button className={chipClassName()}>Filter</button>
+              <button className={chipClassName()} aria-pressed="true">
+                Selected
+              </button>
+              <button className={chipClassName()} disabled>
+                Locked
+              </button>
             </PanelBody>
             <PanelFooter>
               <p>Note</p>
@@ -129,13 +146,13 @@ function Parts() {
           <EmptyState
             title="Empty"
             description="No games"
-            icon="+"
+            icon={<Dot />}
             actions={<Button>Add</Button>}
           />
           <ErrorState title="Failed" description="Try again" onRetry={noop} />
           <Skeleton rows={1} delayMs={0} />
           <Toast message="Saved" onDismiss={noop} />
-        </div>
+        </>
       );
   }
 }

@@ -4,12 +4,26 @@ async function styles(elements: Locator) {
   return elements.evaluateAll((nodes) => {
     const result: Record<string, Record<string, string>> = {};
     for (const [index, node] of nodes.entries()) {
+      const name = Array.from(node.classList)
+        .filter((token) => token !== "studio-preview")
+        .join(" ");
+      // Compare inherited text metrics where text is drawn, including in fields.
+      const hasText =
+        node.matches("input, select, textarea") ||
+        Array.from(node.childNodes).some(
+          (child) =>
+            child.nodeType === Node.TEXT_NODE && child.textContent?.trim(),
+        );
       for (const pseudo of ["", "::before", "::after"]) {
         const style = getComputedStyle(node, pseudo);
         if (pseudo && style.content === "none") continue;
-        result[`${index} ${node.className || node.tagName}${pseudo}`] =
+        result[`${index} ${name || node.tagName}${pseudo}`] =
           Object.fromEntries(
             Array.from(style)
+              .filter(
+                (prop) =>
+                  hasText || (prop !== "font-size" && prop !== "line-height"),
+              )
               .filter((name) => !name.startsWith("--"))
               .map((name) => [name, style.getPropertyValue(name)]),
           );
@@ -36,15 +50,14 @@ async function sample(page: Page, studio: boolean) {
         "*, *::before, *::after { transition: none !important; animation: none !important; }",
     });
     await page.evaluate(() => document.fonts.ready);
-    const parts = page.locator(
-      "body [class]:not(main), .ui-segmented > button, .ui-tabs > button",
-    );
+    const parts = page.locator("body [class]:not(main), body [class] *");
     results.push(await styles(parts));
     if (surface === "dialog" || surface === "confirm") continue;
     for (const selector of surface === "menu"
       ? [".ui-menu-item"]
       : [
           ".button-primary",
+          "button.ui-chip",
           ".ui-field",
           ".ui-toggle",
           ".ui-segmented > button",
