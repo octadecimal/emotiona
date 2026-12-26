@@ -58,3 +58,40 @@ it("does not change when disabled or when the click is prevented", async () => {
   await userEvent.click(screen.getByRole("switch", { name: "Held" }));
   expect(change).not.toHaveBeenCalled();
 });
+
+it.each([true, "true"] as const)(
+  "does not change when aria-disabled is %j",
+  async (disabled) => {
+    const change = vi.fn();
+    const click = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Toggle
+        aria-label="Locked"
+        aria-disabled={disabled}
+        checked={false}
+        onClick={click}
+        onCheckedChange={change}
+      />,
+    );
+    await user.tab();
+    await user.keyboard(" {Enter}");
+    await user.click(screen.getByRole("switch", { name: "Locked" }));
+    expect(click).toHaveBeenCalledTimes(3);
+    expect(change).not.toHaveBeenCalled();
+  },
+);
+
+it('stays usable when aria-disabled is "false"', async () => {
+  const change = vi.fn();
+  render(
+    <Toggle
+      aria-label="Open"
+      aria-disabled="false"
+      checked={false}
+      onCheckedChange={change}
+    />,
+  );
+  await userEvent.click(screen.getByRole("switch", { name: "Open" }));
+  expect(change).toHaveBeenCalledExactlyOnceWith(true);
+});

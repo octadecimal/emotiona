@@ -10,7 +10,7 @@ export type ToggleProps = Omit<
   "aria-checked" | "children" | "role" | "type"
 > & {
   readonly checked: boolean;
-  /** Not called when `onClick` prevents the event's default. */
+  /** Not called when `aria-disabled` is set or `onClick` prevents the default. */
   readonly onCheckedChange?: ((next: boolean) => void) | undefined;
 };
 
@@ -24,7 +24,9 @@ export function Toggle({
 }: ToggleProps) {
   function click(event: MouseEvent<HTMLButtonElement>) {
     onClick?.(event);
-    if (!event.defaultPrevented) onCheckedChange?.(!checked);
+    // aria-disabled keeps the switch focusable, so the keyboard still clicks it.
+    const disabled = String(props["aria-disabled"]) === "true";
+    if (!disabled && !event.defaultPrevented) onCheckedChange?.(!checked);
   }
   return (
     <button

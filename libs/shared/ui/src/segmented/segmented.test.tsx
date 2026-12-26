@@ -17,6 +17,7 @@ const options = [
       </span>
     ),
   },
+  { value: "custom", label: "Custom" },
 ];
 
 it("adds the caller's classes", () => {
@@ -41,6 +42,7 @@ it("skips unavailable radios, wraps focus and keeps the visible label selected",
   const quick = screen.getByRole("radio", { name: "Quick" });
   const deep = screen.getByRole("radio", { name: "Deep" });
   const target = screen.getByRole("radio", { name: /Until target.*Continue/ });
+  const custom = screen.getByRole("radio", { name: "Custom" });
 
   expect(deep).toBeDisabled();
   await user.tab();
@@ -50,11 +52,19 @@ it("skips unavailable radios, wraps focus and keeps the visible label selected",
   expect(target).toHaveAttribute("aria-checked", "true");
   expect(quick).toHaveAttribute("tabindex", "-1");
   await user.keyboard("{ArrowRight}");
+  expect(custom).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
   expect(quick).toHaveFocus();
   expect(quick).toHaveAttribute("aria-checked", "true");
   await user.keyboard("{End}");
-  expect(target).toHaveFocus();
+  expect(custom).toHaveFocus();
   await user.keyboard("{Home}");
+  expect(quick).toHaveFocus();
+  // Left wraps to the last choice, then steps back over the unavailable one.
+  await user.keyboard("{ArrowLeft}");
+  expect(custom).toHaveFocus();
+  expect(custom).toHaveAttribute("aria-checked", "true");
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
   expect(quick).toHaveFocus();
   await user.keyboard("{ArrowDown}");
   expect(target).toHaveFocus();

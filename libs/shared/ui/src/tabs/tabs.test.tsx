@@ -17,6 +17,7 @@ const options = [
       </span>
     ),
   },
+  { value: "custom", label: "Custom" },
 ];
 
 it("names both looks and the caller's classes", () => {
@@ -45,6 +46,7 @@ it("skips unavailable tabs, wraps focus and keeps the visible label selected", a
   const quick = screen.getByRole("tab", { name: "Quick" });
   const deep = screen.getByRole("tab", { name: "Deep" });
   const target = screen.getByRole("tab", { name: /Until target.*Continue/ });
+  const custom = screen.getByRole("tab", { name: "Custom" });
 
   expect(deep).toBeDisabled();
   await user.tab();
@@ -54,14 +56,24 @@ it("skips unavailable tabs, wraps focus and keeps the visible label selected", a
   expect(target).toHaveAttribute("aria-selected", "true");
   expect(quick).toHaveAttribute("tabindex", "-1");
   await user.keyboard("{ArrowRight}");
+  expect(custom).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
   expect(quick).toHaveFocus();
   expect(quick).toHaveAttribute("aria-selected", "true");
   await user.keyboard("{End}");
-  expect(target).toHaveFocus();
+  expect(custom).toHaveFocus();
   await user.keyboard("{Home}");
+  expect(quick).toHaveFocus();
+  // Left wraps to the last choice, then steps back over the unavailable one.
+  await user.keyboard("{ArrowLeft}");
+  expect(custom).toHaveFocus();
+  expect(custom).toHaveAttribute("aria-selected", "true");
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
   expect(quick).toHaveFocus();
   // Up and down are left to the page.
   await user.keyboard("{ArrowDown}");
+  expect(quick).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
   expect(quick).toHaveFocus();
 });
 
